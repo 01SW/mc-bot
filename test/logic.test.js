@@ -3,12 +3,25 @@
 const test = require('node:test')
 const assert = require('node:assert')
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 const { pickFoodItem, candidateFoods, eatOnce, withTimeout, createFoodMonitor } = require('../lib/food')
 const { classifyKickReason, backoffDelay, describeReason, formatPosition } = require('../lib/bot')
 const { maskToken, YggdrasilAuth } = require('../lib/auth')
 const { loadConfig, mergeDefaults } = require('../index')
+
+// 测试用配置：不依赖仓库里（被 gitignore 的）本地 config.json，也不含真实账号密码。
+const TEST_CONFIG_FILE = path.join(os.tmpdir(), `afk-test-${process.pid}.json`)
+fs.writeFileSync(TEST_CONFIG_FILE, JSON.stringify({
+  auth: {
+    authServer: 'http://127.0.0.1/auth',
+    sessionServer: 'http://127.0.0.1/session',
+    username: 'test',
+    password: 'test'
+  }
+}))
+const testConfig = loadConfig(TEST_CONFIG_FILE)
 
 const FOODS = {
   apple: { foodPoints: 4 },
@@ -54,7 +67,7 @@ test('pickFoodItem 优先选择优先级表里的高价值熟食', () => {
       { name: 'pufferfish', slot: 41, count: 1 }
     ]
   })
-  assert.strictEqual(pickFoodItem(bot, loadConfig()).name, 'cooked_beef')
+  assert.strictEqual(pickFoodItem(bot, testConfig).name, 'cooked_beef')
 })
 
 test('金苹果 / 紫颂果 / 负面效果食物永远不会被自动食用', () => {
@@ -66,8 +79,8 @@ test('金苹果 / 紫颂果 / 负面效果食物永远不会被自动食用', ()
       { name: 'rotten_flesh', slot: 39, count: 1 }
     ]
   })
-  assert.deepStrictEqual(candidateFoods(bot, loadConfig()), [])
-  assert.strictEqual(pickFoodItem(bot, loadConfig()), null)
+  assert.deepStrictEqual(candidateFoods(bot, testConfig), [])
+  assert.strictEqual(pickFoodItem(bot, testConfig), null)
 })
 
 test('同优先级时按回复饱食度从高到低排序', () => {
@@ -77,7 +90,7 @@ test('同优先级时按回复饱食度从高到低排序', () => {
       { name: 'apple', slot: 37, count: 1 }
     ]
   })
-  const names = candidateFoods(bot, loadConfig()).map((entry) => entry.item.name)
+  const names = candidateFoods(bot, testConfig).map((entry) => entry.item.name)
   assert.deepStrictEqual(names, ['bread', 'apple'])
 })
 
@@ -85,7 +98,7 @@ test('eatOnce 正常进食并恢复原本手持物品', async () => {
   const pickaxe = { name: 'stone_pickaxe', slot: 36, count: 1 }
   const bread = { name: 'bread', slot: 37, count: 2 }
   const bot = fakeBot({ items: [pickaxe, bread], food: 12, heldItem: pickaxe })
-  const result = await eatOnce(bot, loadConfig(), { info () {}, warn () {}, debug () {}, error () {} })
+  const result = await eatOnce(bot, testConfig, { info () {}, warn () {}, debug () {}, error () {} })
   assert.strictEqual(result.ok, true)
   assert.strictEqual(result.item, 'bread')
   assert.strictEqual(result.foodAfter, 20)
@@ -94,7 +107,7 @@ test('eatOnce 正常进食并恢复原本手持物品', async () => {
 
 test('eatOnce 在饱食度已满时直接跳过，不会消耗任何食物', async () => {
   const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 2 }], food: 20 })
-  const result = await eatOnce(bot, loadConfig(), { info () {}, warn () {}, debug () {}, error () {} })
+  const result = await eatOnce(bot, testConfig, { info () {}, warn () {}, debug () {}, error () {} })
   assert.strictEqual(result.ok, false)
   assert.strictEqual(result.reason, 'full')
   assert.strictEqual(bot.consumeCalls, 0)
@@ -102,7 +115,7 @@ test('eatOnce 在饱食度已满时直接跳过，不会消耗任何食物', asy
 
 test('eatOnce 在背包没有可食用食物时返回 no-food', async () => {
   const bot = fakeBot({ items: [{ name: 'stone', slot: 36, count: 64 }], food: 10 })
-  const result = await eatOnce(bot, loadConfig(), { info () {}, warn () {}, debug () {}, error () {} })
+  const result = await eatOnce(bot, testConfig, { info () {}, warn () {}, debug () {}, error () {} })
   assert.strictEqual(result.reason, 'no-food')
 })
 
@@ -160,7 +173,7 @@ test('mergeDefaults 深层合并且不破坏数组', () => {
 })
 
 test('仓库内的 config.json 能通过校验', () => {
-  const config = loadConfig()
+  const config = testConfig
   assert.strictEqual(config.server.host, 'mc.ws01.ltd')
   assert.strictEqual(config.auth.username, 'End_Shulker')
   assert.ok(config.afk.eatThreshold > 0)
@@ -223,7 +236,7 @@ test('ensureSession 在 skipCache 时直接密码登录（进服后令牌已作�
 test('饱食度监控：满饱食度不动作，掉到阈值以下自动进食', async () => {
   const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 20 })
   const logger = { info () {}, warn () {}, debug () {}, error () {} }
-  const config = loadConfig()
+  const config = testConfig
   const monitor = createFoodMonitor(bot, config, logger, { autoStart: false })
 
   await monitor.check()
@@ -245,7 +258,7 @@ test('饱食度监控：没有食物时不崩溃，只记录一次告警', async
   const bot = fakeBot({ items: [{ name: 'stone', slot: 36, count: 64 }], food: 8 })
   const warnings = []
   const logger = { info () {}, warn () {}, debug () {}, error (m) { warnings.push(m) } }
-  const monitor = createFoodMonitor(bot, loadConfig(), logger, { autoStart: false })
+  const monitor = createFoodMonitor(bot, testConfig, logger, { autoStart: false })
   await monitor.check()
   await monitor.check()
   await monitor.check()
