@@ -1,0 +1,81 @@
+# ============================================================
+# mc-bot 配置（TOML，支持 # 中文注释）
+#
+# 使用方法：
+#   mkdir -p data
+#   cp config.example.toml data/config.toml
+#   然后填写账号密码
+#
+# data/ 是运行时数据目录（配置、令牌、日志），不会被提交到 Git。
+# 改完可用 node index.js --check 校验，不会连接服务器。
+# ============================================================
+
+[server]
+host = "mc.ws01.ltd"          # 服务器地址
+port = 25565                  # 服务器端口
+version = "1.21.4"            # 协议版本；服务端 26.3 + ViaVersion，1.21.4 / 26.1 均可
+
+[auth]
+# 登录方式：目前仅支持 yggdrasil（外置登录）；offline / microsoft 待完成
+mode = "yggdrasil"
+authServer = "https://login.ws01.cc/auth"      # 外置认证地址
+sessionServer = "https://login.ws01.cc/session" # 会话校验地址
+username = ""                 # 账号
+password = ""                 # 密码
+
+[reconnect]
+# 是否自动重连由 [features.autoReconnect] enabled 控制，这里只调整参数
+minDelayMs = 2000             # 首次重连退避
+maxDelayMs = 120000           # 最大重连退避（2 分钟）
+authRetryDelayMs = 300000     # 账号密码错误/被限流后的重试间隔
+stableResetMs = 120000        # 稳定在线多久后重置重试计数
+loginTimeoutMs = 60000        # 登录超时
+spawnTimeoutMs = 90000        # 进服超时
+idleWatchdogMs = 120000       # 多久收不到数据包判定为假死
+duplicateLoginDelayMs = 30000 # 重复登录被踢后的等待
+minAuthIntervalMs = 10000     # 两次密码登录之间的最小间隔
+
+# ---------------- 功能模块 ----------------
+# 每个模块都有 enabled 开关；关闭后不会创建实例，也不再校验该模块的参数。
+
+[features.movementGuard]
+enabled = true
+# auto（默认，补发 tick_end）| tick-end（同上）| block（完全屏蔽移动包）
+mode = "auto"
+
+[features.idleWatchdog]
+enabled = true
+intervalMs = 10000            # 多久检查一次是否假死
+
+[features.autoEat]
+enabled = true
+eatThreshold = 16             # 饱食度 <= 该值时自动进食（1-20）
+checkIntervalMs = 30000       # 检查间隔
+eatTimeoutMs = 12000          # 单次进食等待服务器确认的超时
+# 可选：自定义食物优先级 / 禁食列表（取消注释即覆盖内置列表）
+# foodPriority = ["cooked_beef", "bread", "apple"]
+# foodDenylist = ["golden_apple", "chorus_fruit"]
+
+[features.deathRespawn]
+enabled = true
+delayMs = 1500                # 死亡后多久自动重生
+
+[features.healthAlert]
+enabled = true
+threshold = 10                # 生命值 <= 该值时告警
+
+[features.heartbeat]
+enabled = true
+intervalMs = 300000           # 在线状态日志间隔（5 分钟）
+
+[features.chatLog]
+enabled = true                # 是否把聊天/系统消息写进日志
+
+[features.autoReconnect]
+enabled = true                # 关闭后连接断开即退出
+
+[log]
+dir = "data/logs"             # 日志目录
+file = "bot.log"              # 日志文件名
+maxBytes = 10485760           # 单文件上限（10MB）
+maxFiles = 5                  # 轮转保留份数

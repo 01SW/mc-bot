@@ -3,7 +3,7 @@
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 
-mkdir -p logs data
+mkdir -p data/logs data
 
 PID_FILE=data/bot.pid
 if [ -f "$PID_FILE" ]; then
@@ -20,17 +20,17 @@ if [ ! -d node_modules/mineflayer ]; then
   npm install --no-audit --no-fund || exit 1
 fi
 
-setsid nohup node index.js "$@" >> logs/console.log 2>&1 &
+setsid nohup node index.js "$@" >> data/logs/console.log 2>&1 &
 NEW_PID=$!
 echo "$NEW_PID" > "$PID_FILE"
 
 sleep 1
 if kill -0 "$NEW_PID" 2>/dev/null; then
   echo "已启动（pid $NEW_PID）"
-  echo "运行日志：logs/afk.log    控制台输出：logs/console.log"
+  echo "运行日志：data/logs/afk.log    控制台输出：data/logs/console.log"
   echo "停止：./stop.sh"
 else
-  echo "启动失败，请查看 logs/console.log"
+  echo "启动失败，请查看 data/logs/console.log"
   rm -f "$PID_FILE"
   exit 1
 fi
