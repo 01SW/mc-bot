@@ -1,0 +1,20 @@
+{
+  "name": "end-shulker-afk",
+  "version": "1.0.0",
+  "description": "末地挂机守护进程：外置登录自动续期、掉线自动重连、饱食度低自动进食，角色原地不动",
+  "main": "index.js",
+  "type": "commonjs",
+  "private": true,
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test test/*.test.js",
+    "check": "node --check index.js && node --check lib/auth.js && node --check lib/bot.js && node --check lib/food.js && node --check lib/logger.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "mineflayer": "^4.39.0"
+  },
+  "license": "ISC"
+}

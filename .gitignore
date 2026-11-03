@@ -1,0 +1,10 @@
+node_modules/
+logs/
+data/
+.npm-cache/
+test/.tmp-*
+*.out
+launcher_accounts.json
+
+# 本地配置（含账号密码），不要提交
+config.json

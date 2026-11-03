@@ -1,0 +1,255 @@
+'use strict'
+
+const test = require('node:test')
+const assert = require('node:assert')
+const fs = require('fs')
+const path = require('path')
+
+const { pickFoodItem, candidateFoods, eatOnce, withTimeout, createFoodMonitor } = require('../lib/food')
+const { classifyKickReason, backoffDelay, describeReason, formatPosition } = require('../lib/bot')
+const { maskToken, YggdrasilAuth } = require('../lib/auth')
+const { loadConfig, mergeDefaults } = require('../index')
+
+const FOODS = {
+  apple: { foodPoints: 4 },
+  cooked_beef: { foodPoints: 8 },
+  bread: { foodPoints: 5 },
+  golden_apple: { foodPoints: 4 },
+  chorus_fruit: { foodPoints: 4 },
+  pufferfish: { foodPoints: 1 },
+  rotten_flesh: { foodPoints: 4 }
+}
+
+function fakeBot ({ items = [], food = 10, heldItem = null } = {}) {
+  const bot = {
+    registry: { foodsByName: FOODS },
+    inventory: { items: () => items },
+    entity: { position: { x: 0, y: 64, z: 0 } },
+    food,
+    heldItem,
+    currentWindow: null,
+    equipCalls: [],
+    consumeCalls: 0,
+    async equip (item, dest) {
+      bot.equipCalls.push({ name: item.name, dest })
+      bot.heldItem = item
+    },
+    async consume () {
+      bot.consumeCalls++
+      bot.food = 20
+    },
+    async closeWindow () {}
+  }
+  return bot
+}
+
+test('pickFoodItem 优先选择优先级表里的高价值熟食', () => {
+  const bot = fakeBot({
+    items: [
+      { name: 'apple', slot: 36, count: 3 },
+      { name: 'cooked_beef', slot: 37, count: 2 },
+      { name: 'rotten_flesh', slot: 38, count: 5 },
+      { name: 'golden_apple', slot: 39, count: 1 },
+      { name: 'chorus_fruit', slot: 40, count: 1 },
+      { name: 'pufferfish', slot: 41, count: 1 }
+    ]
+  })
+  assert.strictEqual(pickFoodItem(bot, loadConfig()).name, 'cooked_beef')
+})
+
+test('金苹果 / 紫颂果 / 负面效果食物永远不会被自动食用', () => {
+  const bot = fakeBot({
+    items: [
+      { name: 'golden_apple', slot: 36, count: 1 },
+      { name: 'chorus_fruit', slot: 37, count: 1 },
+      { name: 'pufferfish', slot: 38, count: 1 },
+      { name: 'rotten_flesh', slot: 39, count: 1 }
+    ]
+  })
+  assert.deepStrictEqual(candidateFoods(bot, loadConfig()), [])
+  assert.strictEqual(pickFoodItem(bot, loadConfig()), null)
+})
+
+test('同优先级时按回复饱食度从高到低排序', () => {
+  const bot = fakeBot({
+    items: [
+      { name: 'bread', slot: 36, count: 1 },
+      { name: 'apple', slot: 37, count: 1 }
+    ]
+  })
+  const names = candidateFoods(bot, loadConfig()).map((entry) => entry.item.name)
+  assert.deepStrictEqual(names, ['bread', 'apple'])
+})
+
+test('eatOnce 正常进食并恢复原本手持物品', async () => {
+  const pickaxe = { name: 'stone_pickaxe', slot: 36, count: 1 }
+  const bread = { name: 'bread', slot: 37, count: 2 }
+  const bot = fakeBot({ items: [pickaxe, bread], food: 12, heldItem: pickaxe })
+  const result = await eatOnce(bot, loadConfig(), { info () {}, warn () {}, debug () {}, error () {} })
+  assert.strictEqual(result.ok, true)
+  assert.strictEqual(result.item, 'bread')
+  assert.strictEqual(result.foodAfter, 20)
+  assert.deepStrictEqual(bot.equipCalls.map((call) => call.name), ['bread', 'stone_pickaxe'])
+})
+
+test('eatOnce 在饱食度已满时直接跳过，不会消耗任何食物', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 2 }], food: 20 })
+  const result = await eatOnce(bot, loadConfig(), { info () {}, warn () {}, debug () {}, error () {} })
+  assert.strictEqual(result.ok, false)
+  assert.strictEqual(result.reason, 'full')
+  assert.strictEqual(bot.consumeCalls, 0)
+})
+
+test('eatOnce 在背包没有可食用食物时返回 no-food', async () => {
+  const bot = fakeBot({ items: [{ name: 'stone', slot: 36, count: 64 }], food: 10 })
+  const result = await eatOnce(bot, loadConfig(), { info () {}, warn () {}, debug () {}, error () {} })
+  assert.strictEqual(result.reason, 'no-food')
+})
+
+test('withTimeout 超时会拒绝', async () => {
+  await assert.rejects(() => withTimeout(new Promise(() => {}), 30, '超时了'), /超时了/)
+})
+
+test('classifyKickReason 能正确分类各类踢出原因', () => {
+  assert.strictEqual(classifyKickReason('multiplayer.disconnect.invalid_player_movement'), 'movement')
+  assert.strictEqual(classifyKickReason('{"translate":"multiplayer.disconnect.invalid_session"}'), 'auth')
+  assert.strictEqual(classifyKickReason('Failed to verify username!'), 'auth')
+  assert.strictEqual(classifyKickReason('You are already connected to this server'), 'duplicate')
+  assert.strictEqual(classifyKickReason('multiplayer.disconnect.not_whitelisted'), 'denied')
+  assert.strictEqual(classifyKickReason('Server closed'), 'other')
+})
+
+test('backoffDelay 递增且不超过上限', () => {
+  const config = { minDelayMs: 2000, maxDelayMs: 120000 }
+  const first = backoffDelay(config, 1)
+  assert.ok(first >= 2000 * 0.8 && first <= 2000 * 1.2, `第一次退避 ${first}`)
+  for (let attempt = 1; attempt <= 20; attempt++) {
+    const delay = backoffDelay(config, attempt)
+    assert.ok(delay <= 120000, `第 ${attempt} 次退避超过上限：${delay}`)
+    assert.ok(delay >= 2000 * 0.8, `第 ${attempt} 次退避过小：${delay}`)
+  }
+  assert.ok(backoffDelay(config, 20) > backoffDelay(config, 1))
+})
+
+test('maskToken 不会泄露完整令牌', () => {
+  const token = 'eyJhbGciOiJSUzUxMiIsInR5cCI6IkpXVCJ9.payload.signature'
+  const masked = maskToken(token)
+  assert.ok(!masked.includes('payload.signature'))
+  assert.ok(masked.startsWith('eyJhbG'))
+  assert.strictEqual(maskToken(''), '(none)')
+})
+
+test('describeReason 兼容字符串与 JSON 组件', () => {
+  assert.strictEqual(describeReason('hello'), 'hello')
+  assert.match(describeReason({ translate: 'multiplayer.disconnect.invalid_session' }), /invalid_session/)
+})
+
+test('formatPosition 处理空值', () => {
+  assert.strictEqual(formatPosition(null), '(未知)')
+  assert.strictEqual(formatPosition({ x: 1.234, y: 5, z: -2.5 }), '1.2, 5.0, -2.5')
+})
+
+test('mergeDefaults 深层合并且不破坏数组', () => {
+  const merged = mergeDefaults({ afk: { eatThreshold: 12 }, log: { chat: false } }, {
+    afk: { eatThreshold: 16, checkIntervalMs: 30000 },
+    log: { chat: true, file: 'afk.log' }
+  })
+  assert.strictEqual(merged.afk.eatThreshold, 12)
+  assert.strictEqual(merged.afk.checkIntervalMs, 30000)
+  assert.strictEqual(merged.log.file, 'afk.log')
+})
+
+test('仓库内的 config.json 能通过校验', () => {
+  const config = loadConfig()
+  assert.strictEqual(config.server.host, 'mc.ws01.ltd')
+  assert.strictEqual(config.auth.username, 'End_Shulker')
+  assert.ok(config.afk.eatThreshold > 0)
+})
+
+
+function makeAuth (cacheFile) {
+  const logger = { info () {}, warn () {}, debug () {}, error () {} }
+  return new YggdrasilAuth({
+    auth: { authServer: 'https://example.invalid/auth', username: 'u', password: 'p' },
+    reconnect: { minAuthIntervalMs: 0 }
+  }, logger, cacheFile)
+}
+
+test('ensureSession 在缓存令牌有效时直接复用，不重新登录', async () => {
+  const dir = fs.mkdtempSync(path.join(__dirname, '.tmp-'))
+  const cacheFile = path.join(dir, 'session.json')
+  fs.writeFileSync(cacheFile, JSON.stringify({
+    accessToken: 'old-token', clientToken: 'ct', selectedProfile: { id: 'x', name: 'End_Shulker' }
+  }))
+  const auth = makeAuth(cacheFile)
+  let validated = 0
+  let authenticated = 0
+  auth.validate = async () => { validated++; return true }
+  auth.authenticate = async () => { authenticated++; throw new Error('不应该走到密码登录') }
+
+  const session = await auth.ensureSession({})
+  assert.strictEqual(session.accessToken, 'old-token')
+  assert.strictEqual(session.source, 'cache')
+  assert.strictEqual(validated, 1)
+  assert.strictEqual(authenticated, 0)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('ensureSession 在 skipCache 时直接密码登录（进服后令牌已作废）', async () => {
+  const dir = fs.mkdtempSync(path.join(__dirname, '.tmp-'))
+  const cacheFile = path.join(dir, 'session.json')
+  fs.writeFileSync(cacheFile, JSON.stringify({
+    accessToken: 'consumed-token', clientToken: 'ct', selectedProfile: { id: 'x', name: 'End_Shulker' }
+  }))
+  const auth = makeAuth(cacheFile)
+  let validated = 0
+  let refreshed = 0
+  auth.validate = async () => { validated++; return false }
+  auth.refresh = async () => { refreshed++; throw new Error('不应该尝试刷新') }
+  auth.authenticate = async () => ({
+    accessToken: 'fresh-token', clientToken: 'ct2', selectedProfile: { id: 'x', name: 'End_Shulker' }, source: 'password'
+  })
+
+  const session = await auth.ensureSession({ skipCache: true })
+  assert.strictEqual(session.accessToken, 'fresh-token')
+  assert.strictEqual(validated, 0)
+  assert.strictEqual(refreshed, 0)
+  const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
+  assert.strictEqual(saved.accessToken, 'fresh-token')
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+
+test('饱食度监控：满饱食度不动作，掉到阈值以下自动进食', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 20 })
+  const logger = { info () {}, warn () {}, debug () {}, error () {} }
+  const config = loadConfig()
+  const monitor = createFoodMonitor(bot, config, logger, { autoStart: false })
+
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 0, '饱食度满时不应该进食')
+
+  bot.food = 14
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 1, '低于阈值应该进食一次')
+  assert.strictEqual(bot.food, 20)
+  monitor.stop()
+
+  // 停止后不再检查
+  bot.food = 10
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 1)
+})
+
+test('饱食度监控：没有食物时不崩溃，只记录一次告警', async () => {
+  const bot = fakeBot({ items: [{ name: 'stone', slot: 36, count: 64 }], food: 8 })
+  const warnings = []
+  const logger = { info () {}, warn () {}, debug () {}, error (m) { warnings.push(m) } }
+  const monitor = createFoodMonitor(bot, loadConfig(), logger, { autoStart: false })
+  await monitor.check()
+  await monitor.check()
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 0)
+  assert.strictEqual(warnings.length, 1, '10 分钟内只提醒一次')
+  monitor.stop()
+})
