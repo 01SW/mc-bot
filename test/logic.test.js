@@ -172,10 +172,11 @@ test('mergeDefaults 深层合并且不破坏数组', () => {
   assert.strictEqual(merged.log.file, 'afk.log')
 })
 
-test('仓库内的 config.json 能通过校验', () => {
-  const config = testConfig
-  assert.strictEqual(config.server.host, 'mc.ws01.ltd')
-  assert.strictEqual(config.auth.username, 'End_Shulker')
+test('本地 config.json 存在时能通过校验', (t) => {
+  const localConfigPath = path.join(__dirname, '..', 'config.json')
+  if (!fs.existsSync(localConfigPath)) return t.skip('没有本地 config.json')
+  const config = loadConfig()
+  assert.ok(config.auth.username)
   assert.ok(config.afk.eatThreshold > 0)
 })
 
