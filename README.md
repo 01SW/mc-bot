@@ -13,10 +13,38 @@
 | 登录方式 | 配置 | 说明 | 状态 |
 | --- | --- | --- | --- |
 | 外置登录（Yggdrasil / Authlib-Injector / Drasl） | `auth.mode: "yggdrasil"` | 账号 + 密码，令牌自动校验 / 刷新 / 重新登录 | ✅ 已完成 |
-| 离线账户（offline） | `auth.mode: "offline"` | 仅用户名，不做正版校验，适用于离线模式服务器 | 🚧 待完成 |
-| 微软正版登录（Microsoft / MSA） | `auth.mode: "microsoft"` | 正版账号授权登录 | 🚧 待完成 |
+| 离线账户（offline） | `auth.mode: "offline"` | 仅用户名，不做正版校验，适用于离线模式服务器 | ✅ 已完成 |
+| 微软正版登录（Microsoft / MSA） | `auth.mode: "microsoft"` | 正版账号设备码授权，令牌缓存在本地 | ✅ 已完成 |
 
-登录方式通过 `auth.mode` 选择，配置校验会直接拒绝尚未实现的模式。所有 provider 都返回同一种 session 结构，因此接入新登录方式不需要改连接层。
+登录方式通过 `auth.mode` 选择，配置校验会拒绝未知模式。所有 provider 都返回同一种 session 结构；微软正版需要在连接层注入已认证的 session（`lib/connection.js` 已处理），不会重复触发授权。
+
+### 离线账户
+
+```toml
+[auth]
+mode = "offline"
+username = "Steve"   # 1-16 个字符，不含空白；password 可留空
+```
+
+离线模式不读取也不写入 `data/session.json`：每次连接都直接用用户名生成离线 UUID，不访问任何认证服务器。
+
+### 微软正版账户
+
+```toml
+[auth]
+mode = "microsoft"
+username = "you@example.com"   # 微软账号邮箱或任意唯一标识；password 留空
+```
+
+首次运行（或授权缓存失效）时，日志会打印授权网址和设备码：
+
+1. 用浏览器打开日志中的网址（通常是 <https://www.microsoft.com/link>）；
+2. 输入日志里的代码并完成微软账号登录；
+3. 程序会自动继续连接，不需要重启。
+
+令牌缓存在 `data/msa-cache/`（目录 `0700`、文件 `0600`，整个 `data/` 已被 gitignore）。之后重连会静默复用/刷新令牌；只有刷新令牌也失效时才需要重新做设备码授权。切换微软账号时，改 `auth.username`（缓存按它隔离）或删除 `data/msa-cache/` 后重新授权即可。
+
+> 微软正版账号只能登录 **online-mode=true 的 Mojang 正版服务器**。`mc.ws01.ltd` 是外置登录（Drasl / authlib-injector）服务器，不接受微软账号；测试时请把 `server.host` / `server.port` 指向正版服务器。
 
 ## 登录成功后的默认行为
 
@@ -114,8 +142,8 @@ lib/
   auth/
     index.js         登录方式注册表（按 auth.mode 选择 provider）
     yggdrasil.js     外置登录（validate / refresh / authenticate + 令牌缓存）
-    offline.js       离线账户（roadmap 占位）
-    microsoft.js     微软正版登录（roadmap 占位）
+    offline.js       离线账户（用户名 → 离线 session，不请求认证服）
+    microsoft.js     微软正版登录（设备码授权 + 本地令牌缓存）
     errors.js        AuthError / 令牌脱敏
   features/
     index.js         功能模块注册表（默认值、校验、启停汇总）
@@ -136,7 +164,8 @@ run.sh / start.sh / stop.sh  前台 / 后台启停脚本
 
 data/                运行时数据目录（整个目录被 gitignore，不提交）
   config.toml        实际使用的配置（TOML，含账号密码，0600 权限）
-  session.json       令牌缓存（自动生成，0600 权限）
+  session.json       令牌缓存（外置登录自动生成，0600 权限）
+  msa-cache/         微软登录令牌缓存（自动生成，目录 0700 / 文件 0600）
   instance.lock      单实例锁（自动生成）
   bot.pid            后台进程 pid（start.sh 写入）
   logs/afk.log       运行日志（自动轮转，最多 5 份）
@@ -184,10 +213,11 @@ tail -f data/logs/afk.log # 看日志
 
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
-| `auth.mode` | 登录方式：`yggdrasil`（离线 / 微软待完成） | `yggdrasil` |
-| `auth.authServer` | 外置认证地址（外置登录必填） | `https://login.ws01.cc/auth` |
-| `auth.sessionServer` | 会话校验地址（外置登录必填） | `https://login.ws01.cc/session` |
-| `auth.username` / `auth.password` | 账号密码 | 模板留空，需自行填写 |
+| `auth.mode` | 登录方式：`yggdrasil` / `offline` / `microsoft` | `yggdrasil` |
+| `auth.authServer` | 外置认证地址（仅 `yggdrasil` 使用） | `https://login.ws01.cc/auth` |
+| `auth.sessionServer` | 会话校验地址（仅 `yggdrasil` 使用） | `https://login.ws01.cc/session` |
+| `auth.username` | 外置登录账号；离线模式是游戏内用户名；微软模式是账号邮箱或唯一缓存标识 | 模板留空，需自行填写 |
+| `auth.password` | 外置登录密码；离线 / 微软模式可留空 | 模板留空，需自行填写 |
 
 ### features
 
@@ -300,6 +330,10 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 
 单测：`npm test`；语法检查：`npm run check`。
 
+离线登录可以用任意 `online-mode=false` 的服务端验证：把 `auth.mode` 设为 `"offline"` 并填好用户名，先 `node index.js --check` 确认配置，再 `node index.js --once` 连接。离线模式不会访问认证服务器，也不会生成 `data/session.json`。
+
+微软正版登录必须连接 **online-mode=true 的 Mojang 正版服务器**。配置好后运行 `node index.js --once`，首次会打印授权网址和设备码；在浏览器完成授权后程序会自动连接（`--once` 的 20 秒连接窗口从授权完成后开始计算）。令牌缓存在 `data/msa-cache/`，之后重连不需要再次授权。
+
 ## 实测记录
 
 | 项目 | 结果 |
@@ -309,7 +343,11 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 | 真实进食 | 饱食度 `16 -> 20`，熟牛肉 `18 -> 17`，服务端回了 `entity_status 9` 确认包，进食后 5 秒仍在线 |
 | 掉线重连 | `--simulate-drop` 连续 5 次强制断线全部自动恢复；服务端认证服务抽风（`authservers_down`）时也能自动重连 |
 | 令牌失效 | 缓存令牌 403 → 刷新 403 → 自动密码登录，恢复在线 |
-| 模块化重构 | `--once` 单次在线 19.5s；`--simulate-drop=10 --duration=45` 连续 3 次强制断线全部自动恢复；`npm test` 29 项全部通过 |
+| 离线登录 | 本地 vanilla 1.21.4（`online-mode=false`）实测：成功 spawn、单次在线 20s、连续 2 次强制断线后自动重连均正常；未生成 `data/session.json` |
+| 微软设备码 | 真实请求 Microsoft 设备码成功，日志输出 `https://www.microsoft.com/link` 和 8 位代码 |
+| 微软 session 注入 | 用伪造的微软 session 连接本地 1.21.4 服务端：成功 spawn 并在线 8s，未触发第二次微软登录 |
+| 微软正版登录 | 真实微软账号在 online-mode=true 正版服（Fabric，26.3 + ViaVersion，以 1.21.4 客户端连接）完成设备码授权并成功 spawn，单次在线 20s；重连复用缓存令牌，服务器一次瞬时 `unverified_username` 踢出后自动重连成功 |
+| 回归测试 | `npm test` 49 项通过（本地无 `data/config.toml` 时 1 项跳过）；`npm run check` 通过 |
 
 ## 常见问题
 
@@ -336,7 +374,10 @@ enabled = false
 见上文「模块化架构 → 新增一个功能模块」：新建文件、注册、跑 `--check` 和 `npm test`。配置默认值与参数校验会自动生效。
 
 **现在能用离线账户或微软正版登录吗？**
-暂时不能。`auth.mode` 目前只支持 `yggdrasil`；离线账户与微软正版的 provider 已留好占位（`lib/auth/offline.js` / `microsoft.js`），接入后把注册表里的 `supported` 改为 `true` 即可。
+都可以。
+
+- 离线账户：把 `auth.mode` 改成 `"offline"`，填好 `auth.username`，`password` 留空；客户端会用该用户名生成离线 UUID，不访问认证服务器。
+- 微软正版：把 `auth.mode` 改成 `"microsoft"`，`auth.username` 填微软账号邮箱或任意唯一标识，`password` 留空；首次运行按日志提示完成设备码授权，之后令牌会自动缓存和刷新。微软账号只能进 online-mode=true 的 Mojang 正版服务器。
 
 **为什么每次重连日志里都在用账号密码登录？**
 因为该服的 accessToken 是**单次**的：角色一进服，这枚令牌就被服务端作废，重连时 `validate`/`refresh` 必然返回 403，只能用密码重新登录。程序已经识别这种情况，会跳过注定失败的两步直接登录，并保证两次密码登录至少间隔 10 秒。挂机本身很少掉线，所以实际登录次数很少。

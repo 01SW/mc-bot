@@ -11,7 +11,8 @@ const { pickFoodItem, candidateFoods, eatOnce, createFoodMonitor } = require('..
 const { classifyKickReason } = require('../lib/kick')
 const { backoffDelay } = require('../lib/features/auto-reconnect')
 const { describeReason, formatPosition } = require('../lib/util/format')
-const { maskToken, YggdrasilAuth } = require('../lib/auth')
+const { maskToken, YggdrasilAuth, OfflineAuth, createAuthProvider } = require('../lib/auth')
+const { buildBotOptions } = require('../lib/connection')
 const { loadConfig, mergeDefaults } = require('../index')
 
 // 测试用配置：不依赖仓库里（被 gitignore 的）本地 config.json，也不含真实账号密码。
@@ -128,6 +129,7 @@ test('classifyKickReason 能正确分类各类踢出原因', () => {
   assert.strictEqual(classifyKickReason('multiplayer.disconnect.invalid_player_movement'), 'movement')
   assert.strictEqual(classifyKickReason('{"translate":"multiplayer.disconnect.invalid_session"}'), 'auth')
   assert.strictEqual(classifyKickReason('Failed to verify username!'), 'auth')
+  assert.strictEqual(classifyKickReason('multiplayer.disconnect.unverified_username'), 'auth')
   assert.strictEqual(classifyKickReason('You are already connected to this server'), 'duplicate')
   assert.strictEqual(classifyKickReason('multiplayer.disconnect.not_whitelisted'), 'denied')
   assert.strictEqual(classifyKickReason('Server closed'), 'other')
@@ -232,6 +234,41 @@ test('ensureSession 在 skipCache 时直接密码登录（进服后令牌已作�
   const saved = JSON.parse(fs.readFileSync(cacheFile, 'utf8'))
   assert.strictEqual(saved.accessToken, 'fresh-token')
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('OfflineAuth 返回统一的离线 session，不写令牌缓存', async () => {
+  const dir = fs.mkdtempSync(path.join(__dirname, '.tmp-'))
+  const cacheFile = path.join(dir, 'session.json')
+  const auth = createAuthProvider({
+    auth: { mode: 'offline', username: 'OfflineBot', password: '不会用到' }
+  }, noopLogger, cacheFile)
+  assert.ok(auth instanceof OfflineAuth, '注册表应能创建离线 provider')
+
+  const session = await auth.ensureSession({ forceRefresh: true, skipCache: true })
+  assert.deepStrictEqual(session, { auth: 'offline', username: 'OfflineBot', source: 'offline' })
+  assert.strictEqual(fs.existsSync(cacheFile), false, '离线登录不应生成 session.json')
+
+  const options = buildBotOptions(session, {
+    server: { host: '127.0.0.1', port: 25565, version: '1.21.4' }
+  })
+  assert.strictEqual(options.auth, 'offline')
+  assert.strictEqual(options.username, 'OfflineBot')
+  assert.strictEqual(options.host, '127.0.0.1')
+  assert.ok(!('accessToken' in options), '离线登录不应携带 accessToken')
+  assert.ok(!('session' in options), '离线登录不应携带正版 session')
+
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test('OfflineAuth 直接调用时也会拒绝非法用户名', async () => {
+  for (const [username, pattern] of [
+    ['', /不能为空/],
+    ['name with space', /空白/],
+    ['a'.repeat(17), /最多 16 个字符/]
+  ]) {
+    const auth = new OfflineAuth({ auth: { username } }, noopLogger)
+    await assert.rejects(auth.ensureSession(), (err) => err instanceof Error && err.kind === 'config' && pattern.test(err.message))
+  }
 })
 
 test('饱食度监控：满饱食度不动作，掉到阈值以下自动进食', async () => {

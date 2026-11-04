@@ -15,6 +15,7 @@ const {
   enabledFeatureNames
 } = require('../lib/features')
 const { classifyKickReason } = require('../lib/kick')
+const { supportedAuthModes } = require('../lib/auth')
 
 function baseConfig (overrides = {}) {
   const base = {
@@ -78,9 +79,48 @@ test('未知功能模块只产生告警，不影响启动', () => {
   assert.ok(config.warnings.some((warning) => warning.includes('futureThing')))
 })
 
-test('未实现/未知的登录方式在配置阶段就报错', () => {
-  assert.throws(() => loadWith({ auth: { mode: 'offline' } }), /尚未实现/)
+test('未知登录方式在配置阶段就报错', () => {
   assert.throws(() => loadWith({ auth: { mode: 'nope' } }), /auth\.mode 未知/)
+})
+
+test('离线登录只需要用户名，配置可通过校验', () => {
+  assert.ok(supportedAuthModes().includes('offline'))
+  const config = loadWith({ auth: { mode: 'offline', username: 'OfflineBot', password: '' } })
+  assert.strictEqual(config.auth.mode, 'offline')
+  assert.strictEqual(config.auth.username, 'OfflineBot')
+})
+
+test('微软登录只需要账号标识，配置可通过校验', () => {
+  assert.ok(supportedAuthModes().includes('microsoft'))
+  const config = loadWith({ auth: { mode: 'microsoft', username: 'user@example.com', password: '' } })
+  assert.strictEqual(config.auth.mode, 'microsoft')
+  assert.strictEqual(config.auth.username, 'user@example.com')
+})
+
+test('微软登录的账号标识缺失时在配置阶段报错', () => {
+  assert.throws(
+    () => loadWith({ auth: { mode: 'microsoft', username: '' } }),
+    /auth\.username 不能为空/
+  )
+  assert.throws(
+    () => loadWith({ auth: { mode: 'microsoft', username: 'bad identifier' } }),
+    /不能包含空白/
+  )
+})
+
+test('离线登录的用户名缺失或非法时在配置阶段报错', () => {
+  assert.throws(
+    () => loadWith({ auth: { mode: 'offline', username: '' } }),
+    /auth\.username 不能为空/
+  )
+  assert.throws(
+    () => loadWith({ auth: { mode: 'offline', username: 'bad name' } }),
+    /不能包含空白/
+  )
+  assert.throws(
+    () => loadWith({ auth: { mode: 'offline', username: 'a'.repeat(17) } }),
+    /最多 16 个字符/
+  )
 })
 
 test('connectionFeatures 只返回已启用的连接级模块，并按注册顺序排列', () => {

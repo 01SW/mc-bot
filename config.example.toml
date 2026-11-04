@@ -16,12 +16,23 @@ port = 25565                  # 服务器端口
 version = "1.21.4"            # 协议版本；服务端 26.3 + ViaVersion，1.21.4 / 26.1 均可
 
 [auth]
-# 登录方式：目前仅支持 yggdrasil（外置登录）；offline / microsoft 待完成
+# 登录方式：
+#   "yggdrasil"  外置登录（Yggdrasil / Authlib-Injector / Drasl），需要账号密码
+#   "offline"    离线账户，只使用 username；password / authServer / sessionServer 会被忽略
+#   "microsoft"  微软正版登录，只使用 username；首次运行会提示设备码授权
 mode = "yggdrasil"
-authServer = "https://login.ws01.cc/auth"      # 外置认证地址
-sessionServer = "https://login.ws01.cc/session" # 会话校验地址
-username = ""                 # 账号
-password = ""                 # 密码
+authServer = "https://login.ws01.cc/auth"      # 外置认证地址（仅 yggdrasil 使用）
+sessionServer = "https://login.ws01.cc/session" # 会话校验地址（仅 yggdrasil 使用）
+username = ""                 # 账号（离线填游戏内用户名；微软填微软账号邮箱或唯一标识）
+password = ""                 # 密码（离线 / 微软模式留空即可）
+
+# 离线账户示例（把上面的 mode 改成 offline，并填好 username）：
+# mode = "offline"
+# username = "Steve"
+
+# 微软正版示例（把上面的 mode 改成 microsoft；首次运行按日志提示完成设备码授权）：
+# mode = "microsoft"
+# username = "you@example.com"
 
 [reconnect]
 # 是否自动重连由 [features.autoReconnect] enabled 控制，这里只调整参数
