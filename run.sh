@@ -4,8 +4,9 @@
 #   ./run.sh              正常挂机，日志同时显示在终端并写入 data/logs/afk.log
 #   ./run.sh --verbose    额外打印每 30 秒的饱食度检查等细节
 #   ./run.sh --once       只连一次（约 20 秒）验证配置
+#   ./run.sh --no-console 关闭交互命令行，只输出普通日志
 #
-# 按 Ctrl+C 退出：会先断开游戏连接、释放单实例锁，再退出。
+# 终端模式会显示命令提示符，输入 help 查看命令；Ctrl+C 两次退出。
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 

@@ -69,8 +69,8 @@ test('功能模块参数非法时给出带模块名的错误', () => {
     /features\.movementGuard: mode/
   )
   assert.throws(
-    () => loadWith({ features: { heartbeat: { intervalMs: 10 } } }),
-    /features\.heartbeat/
+    () => loadWith({ features: { idleWatchdog: { intervalMs: 10 } } }),
+    /features\.idleWatchdog/
   )
 })
 
@@ -124,10 +124,10 @@ test('离线登录的用户名缺失或非法时在配置阶段报错', () => {
 })
 
 test('connectionFeatures 只返回已启用的连接级模块，并按注册顺序排列', () => {
-  const config = loadWith({ features: { autoEat: { enabled: false }, heartbeat: { enabled: false } } })
+  const config = loadWith({ features: { autoEat: { enabled: false }, healthAlert: { enabled: false } } })
   const modules = connectionFeatures(config).map((entry) => entry.module.name)
   assert.ok(!modules.includes('autoEat'))
-  assert.ok(!modules.includes('heartbeat'))
+  assert.ok(!modules.includes('healthAlert'))
   assert.ok(!modules.includes('autoReconnect'), '会话级模块不应出现在连接级列表里')
   assert.strictEqual(modules[0], 'movementGuard', 'movementGuard 必须最先安装')
   assert.deepStrictEqual(enabledFeatureNames(config).includes('autoReconnect'), true)

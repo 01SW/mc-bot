@@ -20,7 +20,7 @@ if [ ! -d node_modules/mineflayer ]; then
   npm install --no-audit --no-fund || exit 1
 fi
 
-setsid nohup node index.js "$@" >> data/logs/console.log 2>&1 &
+setsid nohup node index.js --no-console "$@" >> data/logs/console.log 2>&1 &
 NEW_PID=$!
 echo "$NEW_PID" > "$PID_FILE"
 

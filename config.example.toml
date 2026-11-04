@@ -75,10 +75,6 @@ delayMs = 1500                # 死亡后多久自动重生
 enabled = true
 threshold = 10                # 生命值 <= 该值时告警
 
-[features.heartbeat]
-enabled = true
-intervalMs = 300000           # 在线状态日志间隔（5 分钟）
-
 [features.chatLog]
 enabled = true                # 是否把聊天/系统消息写进日志
 

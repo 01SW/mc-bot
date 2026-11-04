@@ -56,10 +56,11 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 - **idleWatchdog**：连接假死（长时间无数据包）时主动断开重连。
 - **deathRespawn**：意外死亡后自动重生。
 - **healthAlert**：生命值过低时写一条告警。
-- **heartbeat**：每 5 分钟打印一次在线状态。
 - **chatLog**：把聊天/系统消息写进日志。
 
 每一项都可以在 `data/config.toml` 的 `features.<模块名>.enabled` 里关闭。**关闭的模块不会创建实例，也不再校验它的参数**。
+
+连接成功时会打印一次位置/生命/饱食度摘要；之后不再周期性打印在线状态，需要时在交互控制台输入 `status` 查看。旧配置里的 `[features.heartbeat]` 已经移除，保留只会产生“未知功能模块”的告警，可以直接删掉。
 
 ## 模块化架构
 
@@ -67,7 +68,7 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 
 | 作用域 | 生命周期 | 例子 |
 | --- | --- | --- |
-| `connection`（连接级） | 每次连接创建一次，连接结束按逆序销毁 | autoEat、movementGuard、heartbeat |
+| `connection`（连接级） | 每次连接创建一次，连接结束按逆序销毁 | autoEat、movementGuard、healthAlert |
 | `session`（会话级） | 整个进程一个，跨连接保存状态 | autoReconnect（重连退避计数） |
 
 连接级模块只通过连接层提供的 `control` 接口与外部交互：
@@ -92,7 +93,6 @@ control.isActive()        // 连接是否仍然有效
 | `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist` | 自动进食 |
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
 | `healthAlert` | connection | 启用 | `threshold` | 低血量告警 |
-| `heartbeat` | connection | 启用 | `intervalMs` | 在线状态心跳 |
 | `chatLog` | connection | 启用 | — | 聊天/系统消息记录 |
 | `autoReconnect` | session | 启用 | —（退避参数在 `reconnect.*`） | 自动重连策略 |
 
@@ -136,6 +136,8 @@ lib/
   config.js          默认值合并、校验、配置路径解析
   cli.js             参数解析、--help / --check / --list-features
   connection.js      单次连接生命周期 + 功能模块的创建/驱动/销毁
+  console.js         交互式终端：日志 + 固定输入行、历史、Tab 补全
+  console-commands.js 控制台命令（status / say / reconnect / exit 等）
   kick.js            踢出原因分类
   lock.js            单实例锁
   logger.js          带时间戳和轮转的文件日志
@@ -153,11 +155,10 @@ lib/
     idle-watchdog.js 连接假死检测
     death-respawn.js 死亡自动重生
     health-alert.js  低血量告警
-    heartbeat.js     在线状态心跳
     chat-log.js      聊天/系统消息记录
   protocol/movement.js  tick_end 补发 / 移动包屏蔽
   util/                异步工具、格式化工具
-test/                单元测试（模块开关、配置校验、进食、重连、认证）
+test/                单元测试（模块开关、配置校验、进食、重连、认证、控制台）
 tools/status-ping.js 查询服务器版本 / 在线人数（不登录）
 tools/eat-live-test.js 真实进食自检
 run.sh / start.sh / stop.sh  前台 / 后台启停脚本
@@ -167,6 +168,7 @@ data/                运行时数据目录（整个目录被 gitignore，不提�
   session.json       令牌缓存（外置登录自动生成，0600 权限）
   msa-cache/         微软登录令牌缓存（自动生成，目录 0700 / 文件 0600）
   instance.lock      单实例锁（自动生成）
+  console_history    交互控制台命令历史（自动生成，0600 权限）
   bot.pid            后台进程 pid（start.sh 写入）
   logs/afk.log       运行日志（自动轮转，最多 5 份）
   logs/console.log   后台模式的控制台输出
@@ -184,19 +186,56 @@ node index.js --check                # 校验配置并查看模块状态（不�
 
 npm install              # 已安装可跳过
 npm test                 # 单元测试
-./run.sh                 # 前台阻塞运行：日志同时打屏 + 写入 data/logs/afk.log，Ctrl+C 退出
+./run.sh                 # 前台交互运行：日志 + 命令行，Ctrl+C 两次退出
 ./run.sh --verbose       # 同上，但会多打印调试日志
+./run.sh --no-console    # 关闭命令行，只输出普通日志
 ```
 
-`./run.sh` 就是前台模式（推荐测试阶段用）：进程会一直占着终端，**日志既显示在终端也照常写入 `data/logs/afk.log`**；按 `Ctrl+C` 会走优雅退出（先断开游戏连接、释放锁，再退出），不需要 `kill`。它只是帮你检查依赖后 `exec node index.js "$@"`，所以你传的参数（`--verbose`、`--once`、`--duration=60` 等）都会原样传给程序。
+`./run.sh` 就是前台模式（推荐测试阶段用）：进程会一直占着终端，**日志既显示在终端也照常写入 `data/logs/afk.log`**；终端里会保留一个 `mc-bot>` 命令提示符，可以直接输入命令（见下文「交互式控制台」）。它只是帮你检查依赖后 `exec node index.js "$@"`，所以你传的参数（`--verbose`、`--once`、`--duration=60` 等）都会原样传给程序。
 
 后台常驻（关闭 SSH 也不会退出，长期挂机时用）：
 
 ```bash
-./start.sh           # 启动
+./start.sh           # 启动（自动使用 --no-console）
 ./stop.sh            # 停止
 tail -f data/logs/afk.log # 看日志
 ```
+
+## 交互式控制台
+
+前台运行且 `stdin` / `stdout` 都是真实终端时，程序会自动启用交互控制台：日志正常向上滚动，底部始终保留一行 `mc-bot>` 提示符，可以边看日志边输入命令。
+
+```bash
+./run.sh
+# ...
+mc-bot> status
+mc-bot> say hello
+```
+
+- 日志输出时会临时清掉输入行再恢复，**不会冲掉正在输入的内容**（折行、中文宽字符由 readline 计算）。
+- `↑` / `↓` 翻命令历史，历史保存在 `data/console_history`（0600，gitignore）。
+- `Tab` 补全命令。
+- `Ctrl+C`：输入行有内容时先清空；空行时**连按两次**退出。也可以直接输入 `exit`。
+- `Ctrl+D`（EOF）：只关闭交互控制台，机器人继续运行，日志改为普通输出。
+- 后台/管道/`systemd`/`./start.sh` 模式会自动退回普通日志；前台也可以显式加 `--no-console` 关闭控制台。
+
+| 命令 | 说明 |
+| --- | --- |
+| `help [命令]` / `?` | 显示命令列表或某个命令的用法 |
+| `status` | 登录方式、连接状态、角色、位置、生命、饱食度、在线时长 |
+| `players` | 列出当前可见玩家 |
+| `say <文本>` | 发送聊天消息；以 `/` 开头会作为命令发送 |
+| `whisper <玩家> <文本>` | 发送私聊（别名 `msg` / `tell`） |
+| `respawn` | 死亡状态下请求重生 |
+| `reconnect` | 立即断开并重连（不强制刷新令牌） |
+| `relogin` | 下次连接强制刷新登录令牌后重连 |
+| `features` | 查看功能模块开关 |
+| `debug [on\|off]` | 查看或切换调试日志 |
+| `clear` | 清屏（保留历史命令） |
+| `version` | 显示程序、客户端协议和 Node 版本 |
+| `exit` / `quit` | 断开连接并退出程序 |
+
+设置 `NO_COLOR=1` 可以关闭控制台颜色。控制台只负责显示和命令输入，登录、连接、自动重连仍由原来的主循环处理。
 
 ## 配置说明（data/config.toml）
 
@@ -246,10 +285,6 @@ delayMs = 1500
 enabled = true
 threshold = 10
 
-[features.heartbeat]
-enabled = true
-intervalMs = 300000
-
 [features.chatLog]
 enabled = true
 
@@ -268,7 +303,6 @@ enabled = true
 | `idleWatchdog.intervalMs` | 假死检测间隔 | `10000` |
 | `deathRespawn.delayMs` | 死亡后等待多久重生 | `1500` |
 | `healthAlert.threshold` | 生命值低于等于该值时告警 | `10` |
-| `heartbeat.intervalMs` | 在线状态日志间隔 | `300000`（5 分钟） |
 
 **永远不会自动食用**：金苹果、附魔金苹果（珍贵且饱食度满也能吃，容易被白白消耗）、紫颂果（会把角色随机传送，可能被传离基地或传到危险位置）、河豚/蜘蛛眼/毒土豆/腐肉/可疑的炖菜/不祥之瓶（负面效果）。
 
@@ -324,6 +358,7 @@ node index.js --simulate-drop=15      # 进服 15 秒后强制断线，验证自
 node index.js --verbose               # 更详细的日志（调试级别）
 node index.js --version=26.1          # 临时换协议版本
 node index.js --block-movement        # 本次运行屏蔽所有移动包（需 movementGuard 启用）
+node index.js --no-console            # 关闭交互控制台，只输出普通日志
 node tools/status-ping.js             # 看服务器版本/在线人数，不需要登录
 node tools/eat-live-test.js           # 真实进食自检（需要当前饱食度 < 20，会真的吃掉一个食物）
 ```
@@ -339,7 +374,7 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 | 项目 | 结果 |
 | --- | --- |
 | 原地不动 | 20 秒内所有出站 `position` 包坐标完全一致，位移 `0.0000`，无 `player_input`/`entity_action`/`swing_arm` 等动作包 |
-| 连续在线 | 6 分钟单次连接稳定，心跳日志正常；90s / 110s / 120s 多次复测无踢出 |
+| 连续在线 | 6 分钟单次连接稳定，在线状态正常；90s / 110s / 120s 多次复测无踢出 |
 | 真实进食 | 饱食度 `16 -> 20`，熟牛肉 `18 -> 17`，服务端回了 `entity_status 9` 确认包，进食后 5 秒仍在线 |
 | 掉线重连 | `--simulate-drop` 连续 5 次强制断线全部自动恢复；服务端认证服务抽风（`authservers_down`）时也能自动重连 |
 | 令牌失效 | 缓存令牌 403 → 刷新 403 → 自动密码登录，恢复在线 |
@@ -347,12 +382,16 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 | 微软设备码 | 真实请求 Microsoft 设备码成功，日志输出 `https://www.microsoft.com/link` 和 8 位代码 |
 | 微软 session 注入 | 用伪造的微软 session 连接本地 1.21.4 服务端：成功 spawn 并在线 8s，未触发第二次微软登录 |
 | 微软正版登录 | 真实微软账号在 online-mode=true 正版服（Fabric，26.3 + ViaVersion，以 1.21.4 客户端连接）完成设备码授权并成功 spawn，单次在线 20s；重连复用缓存令牌，服务器一次瞬时 `unverified_username` 踢出后自动重连成功 |
-| 回归测试 | `npm test` 49 项通过（本地无 `data/config.toml` 时 1 项跳过）；`npm run check` 通过 |
+| 交互式控制台 | PTY 实测：启动提示符正常；`help` / `status` / `say` / `reconnect` / `debug` / `exit` 均生效；`reconnect` 跳过退避并恢复在线；`--no-console` 正确退回普通日志 |
+| 回归测试 | `npm test` 56 项全部通过；`npm run check` 通过 |
 
 ## 常见问题
 
 **为什么角色一动不动？**
 当前版本只做“登录 + 保活 + 进食”这一层，机器人待在基地原位最稳：不会走丢、不会掉进坑里，也不会因为移动额外消耗饱食度。后续接入生产任务时，移动会由任务模块显式控制。
+
+**运行起来后怎么输入命令？**
+用 `./run.sh` 在真实终端里前台运行，底部会出现 `mc-bot>` 提示符，输入 `help` 查看命令。`./start.sh` 是后台模式，没有交互终端；需要看日志用 `tail -f data/logs/afk.log`。如果前台运行但不想看到提示符，加 `--no-console`。
 
 **如何临时关闭某个功能？**
 把 `data/config.toml` 里对应模块的 `enabled` 改成 `false`，例如：
