@@ -224,6 +224,7 @@ mc-bot> say hello
 | `help [命令]` / `?` | 显示命令列表或某个命令的用法 |
 | `status` | 登录方式、连接状态、角色、位置、生命、饱食度、在线时长 |
 | `players` | 列出当前可见玩家 |
+| `inv` | 查看背包：显示全部 46 格（含空槽），按终端宽度分列（别名 `inventory` / `bag`） |
 | `say <文本>` | 发送聊天消息；以 `/` 开头会作为命令发送 |
 | `whisper <玩家> <文本>` | 发送私聊（别名 `msg` / `tell`） |
 | `respawn` | 死亡状态下请求重生 |
@@ -383,7 +384,8 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 | 微软 session 注入 | 用伪造的微软 session 连接本地 1.21.4 服务端：成功 spawn 并在线 8s，未触发第二次微软登录 |
 | 微软正版登录 | 真实微软账号在 online-mode=true 正版服（Fabric，26.3 + ViaVersion，以 1.21.4 客户端连接）完成设备码授权并成功 spawn，单次在线 20s；重连复用缓存令牌，服务器一次瞬时 `unverified_username` 踢出后自动重连成功 |
 | 交互式控制台 | PTY 实测：启动提示符正常；`help` / `status` / `say` / `reconnect` / `debug` / `exit` 均生效；`reconnect` 跳过退避并恢复在线；`--no-console` 正确退回普通日志 |
-| 回归测试 | `npm test` 56 项全部通过；`npm run check` 通过 |
+| 背包查看 | 本地离线服实测 `inv` 输出正常；显示全部 46 格（含空槽）并按终端宽度分列，80 列终端下约 10–14 行；中文名覆盖 1.21.4 的 1385 个物品 |
+| 回归测试 | `npm test` 64 项全部通过；`npm run check` 通过 |
 
 ## 常见问题
 

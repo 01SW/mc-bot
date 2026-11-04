@@ -82,6 +82,8 @@ test('交互控制台命令：help/status/players/say/功能命令', () => {
     entity: { position: { x: 1, y: 64, z: -2 } },
     health: 20,
     food: 18,
+    quickBarSlot: 0,
+    inventory: { slots: new Array(46).fill(null) },
     players: { Tester: { username: 'Tester' }, Alex: { username: 'Alex' } },
     chat (text) { calls.chat.push(text) },
     whisper (user, text) { calls.whisper.push([user, text]) },
@@ -104,6 +106,7 @@ test('交互控制台命令：help/status/players/say/功能命令', () => {
   commands.execute('help')
   commands.execute('status')
   commands.execute('players')
+  commands.execute('inv')
   commands.execute('say 你好 world')
   commands.execute('whisper Alex 悄悄话')
   commands.execute('respawn')
@@ -120,6 +123,8 @@ test('交互控制台命令：help/status/players/say/功能命令', () => {
   assert.match(text, /运行状态：/)
   assert.match(text, /位置：1\.0, 64\.0, -2\.0/)
   assert.match(text, /玩家（2）：Alex, Tester/)
+  assert.match(text, /背包（已用 0\/46 格/)
+  assert.match(text, /5 （空）/)
   assert.deepStrictEqual(calls.chat, ['你好 world'])
   assert.deepStrictEqual(calls.whisper, [['Alex', '悄悄话']])
   assert.strictEqual(calls.respawn, 1)
@@ -152,6 +157,7 @@ test('没有连接时命令会给出提示而不是抛异常', () => {
 
   commands.execute('say hello')
   commands.execute('players')
+  commands.execute('inv')
   commands.execute('respawn')
   assert.match(ui.text(), /当前没有活动连接/)
   assert.match(ui.text(), /当前没有活动连接。/) // players 用另一条提示
