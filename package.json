@@ -1,7 +1,7 @@
 {
   "name": "end-shulker-afk",
   "version": "1.0.0",
-  "description": "Minecraft 基地自动化机器人：模块化功能（可配置启停）、外置/离线/微软登录、自动重连、自动进食",
+  "description": "Minecraft 基地自动化机器人：模块化功能（可配置启停）、外置/离线/微软登录、自动重连、自动进食、基础寻路移动、自动砍树",
   "main": "index.js",
   "type": "commonjs",
   "private": true,
@@ -16,7 +16,9 @@
   "dependencies": {
     "@iarna/toml": "^2.2.5",
     "mineflayer": "^4.39.0",
-    "prismarine-auth": "^3.1.1"
+    "mineflayer-pathfinder": "^2.4.5",
+    "prismarine-auth": "^3.1.1",
+    "vec3": "^0.1.10"
   },
   "license": "ISC"
 }

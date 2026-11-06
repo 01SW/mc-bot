@@ -4,7 +4,7 @@
 
 本仓库是一个 Minecraft 机器人项目，用 [mineflayer](https://github.com/PrismarineJS/mineflayer) 驱动。目标场景是**基地内值守 + 自动化生产**：机器人登录服务器后常驻基地，持续完成重复性劳动。
 
-当前版本是这一目标的基础设施层：**登录 → 进服 → 保持在线 → 自动重连 → 自动进食**。代码已按**功能模块化**重构：每个行为都是 `lib/features/` 下的独立模块，可在配置里单独启停；基地内的具体生产任务会以同样方式作为新模块接入。
+当前版本在基础设施层之上加入了**基础移动/寻路能力**和**自动砍树模块**：登录 → 进服 → 保持在线 → 自动重连 → 自动进食 →（可选）自动砍树/补种/存箱。代码已按**功能模块化**重构：每个行为都是 `lib/features/` 下的独立模块，可在配置里单独启停；基地内的具体生产任务会以同样方式作为新模块接入。移动是基础能力，没有任务调用时角色不会自己走动。
 
 > 项目处于**重新开发阶段**：不保留与旧版本配置、旧路径的向后兼容，文档与配置均以当前代码为准。
 
@@ -48,7 +48,7 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 
 ## 登录成功后的默认行为
 
-机器人成功进入服务器（spawn）后，以下模块**默认全部启用**，无需额外参数：
+机器人成功进入服务器（spawn）后，以下常驻模块**默认启用**，无需额外参数：
 
 - **autoReconnect**：掉线、被踢、登录/进服超时、长时间收不到数据包都会自动重连。
 - **autoEat**：饱食度 `<= eatThreshold`（默认 16）时自动吃背包里的安全食物。
@@ -57,6 +57,8 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 - **deathRespawn**：意外死亡后自动重生。
 - **healthAlert**：生命值过低时写一条告警。
 - **chatLog**：把聊天/系统消息写进日志。
+
+另外，**基础移动能力**随每个连接创建（pathfinder + 物理），但没有任务调用时不会移动；**treeFarm** 默认关闭，需要配置树点/箱子坐标后手动启用（见下文）。
 
 每一项都可以在 `data/config.toml` 的 `features.<模块名>.enabled` 里关闭。**关闭的模块不会创建实例，也不再校验它的参数**。
 
@@ -71,7 +73,7 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 | `connection`（连接级） | 每次连接创建一次，连接结束按逆序销毁 | autoEat、movementGuard、healthAlert |
 | `session`（会话级） | 整个进程一个，跨连接保存状态 | autoReconnect（重连退避计数） |
 
-连接级模块只通过连接层提供的 `control` 接口与外部交互：
+连接级模块只通过连接层提供的基础设施与外部交互：
 
 ```js
 control.onSpawn(fn)       // 进服后执行（注册时已进服则立即执行）
@@ -80,7 +82,13 @@ control.addCleanup(fn)    // 连接结束时清理
 control.disconnect(kind)  // 主动断开（由主循环决定是否重连）
 control.lastPacketAt()    // 最近一次入站数据包时间（看门狗用）
 control.isActive()        // 连接是否仍然有效
+control.tasks             // 连接级 TaskLock（任务互斥）
 ```
+
+每个连接还会创建两个基础服务，作为 `create()` 的额外参数传给模块：
+
+- `movement`：基于 `mineflayer-pathfinder` 的移动服务。物理默认开启，但只有显式调用 `movement.gotoNear()` / `gotoBlock()` 才会移动；`movementGuard=block` 或 `--block-movement` 时服务不可用，任务应直接跳过。
+- `tasks`：连接级任务锁。`autoEat` 用 `tryAcquire()`，拿不到锁就跳过本轮；生产任务用 `acquire(name, timeoutMs)` 在挖掘/放置/开箱等关键动作前后持锁。
 
 模块之间不直接依赖，新增功能不需要改动主循环。
 
@@ -92,6 +100,7 @@ control.isActive()        // 连接是否仍然有效
 | `idleWatchdog` | connection | 启用 | `intervalMs` | 假死检测，超时阈值见 `reconnect.idleWatchdogMs` |
 | `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist` | 自动进食 |
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
+| `treeFarm` | connection | **关闭** | `trees`、`chests`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
 | `healthAlert` | connection | 启用 | `threshold` | 低血量告警 |
 | `chatLog` | connection | 启用 | — | 聊天/系统消息记录 |
 | `autoReconnect` | session | 启用 | —（退避参数在 `reconnect.*`） | 自动重连策略 |
@@ -114,7 +123,7 @@ module.exports = {
   description: '一句话说明',
   defaults: { enabled: true },  // 自动并入默认配置
   validate (featureConfig) { return [] },   // 只在该模块启用时调用
-  create ({ bot, logger, config, featureConfig, control }) {
+  create ({ bot, logger, config, featureConfig, control, movement, tasks }) {
     return { start () {}, stop () {} }
   }
 }
@@ -141,6 +150,8 @@ lib/
   kick.js            踢出原因分类
   lock.js            单实例锁
   logger.js          带时间戳和轮转的文件日志
+  task-lock.js       连接级任务互斥锁（autoEat / 生产任务共用）
+  movement/index.js  基础移动服务（pathfinder + 物理 + 安全 Movements）
   auth/
     index.js         登录方式注册表（按 auth.mode 选择 provider）
     yggdrasil.js     外置登录（validate / refresh / authenticate + 令牌缓存）
@@ -154,13 +165,15 @@ lib/
     movement-guard.js 移动包兼容修复
     idle-watchdog.js 连接假死检测
     death-respawn.js 死亡自动重生
+    tree-farm.js     自动砍树/补种/存箱（treeFarm）
     health-alert.js  低血量告警
     chat-log.js      聊天/系统消息记录
   protocol/movement.js  tick_end 补发 / 移动包屏蔽
   util/                异步工具、格式化工具
-test/                单元测试（模块开关、配置校验、进食、重连、认证、控制台）
+test/                单元测试（模块开关、配置校验、进食、移动/任务锁、砍树逻辑、控制台）
 tools/status-ping.js 查询服务器版本 / 在线人数（不登录）
 tools/eat-live-test.js 真实进食自检
+tools/movement-live-test.js 真实移动自检（走 4 格，验证 pathfinder/移动包）
 run.sh / start.sh / stop.sh  前台 / 后台启停脚本
 
 data/                运行时数据目录（整个目录被 gitignore，不提交）
@@ -307,6 +320,71 @@ enabled = true
 
 **永远不会自动食用**：金苹果、附魔金苹果（珍贵且饱食度满也能吃，容易被白白消耗）、紫颂果（会把角色随机传送，可能被传离基地或传到危险位置）、河豚/蜘蛛眼/毒土豆/腐肉/可疑的炖菜/不祥之瓶（负面效果）。
 
+### treeFarm（默认关闭）
+
+自动砍树模块需要配置坐标，默认不启用。**树点填“泥土那一格”**（不是树苗/原木那一格），箱子填方块坐标；一个树点对应一个 1x1 树干。完整注释见 `config.example.toml`。
+
+```toml
+[features.treeFarm]
+enabled = true
+intervalMs = 300000
+treeTypes = ["oak", "birch", "spruce"]
+useTool = "never"          # never=空手；auto=优先用耐久足够的斧子
+keepSaplings = 4
+maxSaplings = 16
+surplusAction = "keep"     # keep=不丢；chest=存进 surplusChest
+requireLeaves = true
+dryRun = false
+
+[[features.treeFarm.trees]]   # 泥土那一格
+x = 100
+y = 64
+z = 100
+sapling = "oak_sapling"       # 可选；显式指定后不会换成其他树种
+# stand = { x = 101, y = 66, z = 100 }  # 可选：高台/阶梯上的站位，用于砍高树
+
+[[features.treeFarm.chests]]
+x = 110
+y = 64
+z = 100
+```
+
+| 字段 | 说明 | 默认 |
+| --- | --- | --- |
+| `trees` / `chests` | 树点（泥土格）和箱子坐标，可多个 | 空，启用时必须配置 |
+| `intervalMs` | 每轮间隔，上一轮结束后再计时，不会重叠 | `300000` |
+| `maxCycleMs` | 单轮最长执行时间，超时留给下一轮 | `600000` |
+| `treeTypes` | 目标树种：oak/birch/spruce/jungle/acacia/cherry/pale_oak | `oak, birch, spruce` |
+| `useTool` | `never` 空手；`auto` 使用剩余耐久 > `minToolDurability` 的斧子 | `never` |
+| `keepSaplings` | 至少保留的树苗数；小于树点数量时自动抬高到树点数量 | `0` |
+| `maxSaplings` | 背包树苗上限；`0` = 不限制。只有所有点补种完才处理多余树苗 | `0` |
+| `surplusAction` | `keep` 保留不丢；`chest` 存进 `surplusChest`（不会直接丢在脚下） | `keep` |
+| `requireLeaves` | 必须附近有树叶才认作树，降低误砍建筑风险 | `true` |
+| `maxLogsPerTree` / `maxTreeHeight` | 单棵树原木数、高度上限 | `64` / `24` |
+| `structureGuardRadius` | 树点旁几格内出现其他目标树种原木时保守跳过；`0` 关闭 | `1` |
+| `stepBlock` | 7 格高树自动垫 1 格用的方块（dirt/cobblestone/木板/原木）；`false` 关闭 | `dirt` |
+| `maxTreesPerCycle` | 每轮最多处理几棵树；`0` = 不限制 | `0` |
+| `collectDrops` / `dropRadius` / `dropWaitMs` | 是否捡原木/树苗，以及等待时间 | `true` / `8` / `4000` |
+| `chestTypes` | 允许打开的容器：chest/trapped_chest/barrel | 全部 |
+| `dryRun` | 只扫描并打印计划，不移动/不破坏/不存放；**首次配置强烈建议先开** | `false` |
+| `pathTimeoutMs` / `actionTimeoutMs` | 单次寻路 / 挖掘/放置/开箱超时 | `30000` / `15000` |
+
+行为说明：
+
+- 每轮按点闭环：有树就砍 → 等/捡附近的原木和树苗 → 补种；全部点处理完再存原木。这样砍完马上能用的树苗不会漏种。
+- 每轮都会全量扫描所有点；所以“开始时没树苗、砍完才捡到”会在同一轮或下一轮自动补种。
+- 只支持 1x1 树干；深色橡木/红树需要 2x2 布局，v1 会跳过并告警。
+- 砍树前先判断能否从地面直接砍完。不能时**保留最下面一节原木作为垫脚**，先砍上面够得到的，再跳到底部原木上继续砍；还不够时用背包里的 `stepBlock`（优先泥土/圆石/木板，没有就用原木就地取材）垫高。
+- 上方全部砍完后，会依次拆掉临时垫脚方块和底部保留的原木，回到地面，不留下垫脚木。
+- **建筑安全**：只沿树点正上方的垂直树干取原木，不再向四周 BFS；树点旁边紧贴的原木建筑会被 `structureGuardRadius`（默认 1 格）识别并保守跳过，不会连带着砍掉。`structureGuardRadius=0` 可关闭该保护，不建议。
+- 高处原木优先尝试点位配置的 `stand` 高台；没配置时尝试寻路靠近。仍然够不到的会标记为未完成，不为了一个点卡死整轮。
+- 如果树干底部已砍空、上方还有悬空原木（够不到或被 `maxLogsPerTree` 截断），下一轮/同一轮会尝试回收；回收失败只冷却 2 分钟，不会直接锁 30 分钟。
+- 如果机器人为了靠近原木走到树叶上，移动失败时会尝试向下清理脚底树叶回到地面，然后重试寻路/存箱。
+- 已确认是树的点位，树叶消失但仍有竖直原木时按“残树”继续砍/回收，不会锁 30 分钟；`no-leaves` 且没有原木的点冷却 2 分钟，其他不可达/布局不支持的点冷却 5 分钟。
+- 双箱会自动去重；优先最近且还有空间的箱子；所有箱子满时告警，原木留在背包，下一轮再试。
+- 多余树苗不会直接 `toss` 到脚下（会被立刻捡回来），默认保留，或存到 `surplusChest`。
+- 任务锁：挖掘、放置、开箱期间会持有 `control.tasks`；`autoEat` 拿不到锁会跳过本轮，避免关掉箱子窗口或打断挖掘。
+
 ### reconnect / log
 
 | 字段 | 说明 |
@@ -317,16 +395,19 @@ enabled = true
 
 ## 工作原理（为什么它能一直挂着）
 
-1. **原地站立**
-   `physicsEnabled: false`，mineflayer 不做本地物理模拟，角色不会自己走动或下落；程序也不按任何移动键，保证机器人稳定留在基地原位、不额外消耗饱食度。
+1. **移动是基础能力，但默认不移动**
+   每个连接都会加载 `mineflayer-pathfinder`，`physicsEnabled: true`，但所有控制键默认松开；只有任务显式调用 `movement.gotoNear()` / `gotoBlock()` 才会走动。`movementGuard=block` 或 `--block-movement` 时，连接层会关闭物理并禁用移动服务，避免“客户端动了、服务端没动”的错位。
 
-2. **修复 26.3 服务端的“移动包”踢出**
+2. **任务互斥**
+   同一个连接上的所有“会操作角色”的动作共用一把 `TaskLock`。`autoEat` 用 `tryAcquire()`，拿不到就跳过本轮；`treeFarm` 在挖掘/放置/开箱等关键动作前后 `acquire()/release()`。这样不会出现“进食切手持物打断挖掘”或“开箱时被自动进食关窗口”。
+
+3. **修复 26.3 服务端的“移动包”踢出**
    该服是 26.3 + ViaVersion，而 mineflayer 最高只到 26.1。26.3 服务端要求客户端每个物理刻发送 `client_tick_end`，否则第二个位置包就会被
    `multiplayer.disconnect.invalid_player_movement` 踢掉。`movementGuard` 会在每次发送 `position` / `position_look` / `look` 后补发 `tick_end`
-   （对应 mineflayer issue [#4189](https://github.com/PrismarineJS/mineflayer/issues/4189) 的解决方案），实测连续在线稳定。
+   （对应 mineflayer issue [#4189](https://github.com/PrismarineJS/mineflayer/issues/4189) 的解决方案），原地待机场景实测连续在线稳定；26.3 测试服上的移动/建筑安全测试见「实测记录」。
    如果哪天服务端连这个也不认，主循环判定踢出原因是移动包后会自动切换成**完全屏蔽移动包**模式重连，仍然保持在线。
 
-3. **令牌自动续期（本服令牌是单次的，这点很重要）**
+4. **令牌自动续期（本服令牌是单次的，这点很重要）**
    启动时优先读取 `data/session.json` 里的缓存令牌并 `POST /validate`：
    - 有效 → 直接复用（不会反复用密码登录，避免风控）；
    - 失效 → `POST /refresh` 刷新并写回缓存；
@@ -338,14 +419,14 @@ enabled = true
    - 两次密码登录之间至少间隔 `reconnect.minAuthIntervalMs`（默认 10s），防止风控/限流；
    - 仍在登录阶段就失败（还没进服）时，缓存令牌依旧有效，会优先走校验/刷新，不会盲目用密码。
 
-4. **重连与看门狗（默认开启）**
+5. **重连与看门狗（默认开启）**
    - 登录超时 60s、进服超时 90s → 主动断开，交给重连逻辑；
    - `idleWatchdog`：连续 120s 收不到任何数据包（保活包每 ~15s 一次）→ 主动断开重连；
    - `autoReconnect`：退避 2s → 4s → 8s …… 最长 120s，带 ±20% 抖动；稳定在线 2 分钟后重试计数清零；
    - 踢出原因会分类（令牌 / 重复登录 / 移动包 / 封禁），重复登录会等 30s 再连。
 
-5. **进食**
-   `autoEat` 每 30 秒检查 `bot.food`，`<= eatThreshold` 时从背包挑一种安全的食物：切到手上 → `use_item` → 吃满 → 换回原来的手持物品。整个过程中角色不移动、不跳、不回头看。
+6. **进食**
+   `autoEat` 每 30 秒检查 `bot.food`，`<= eatThreshold` 时从背包挑一种安全的食物：切到手上 → `use_item` → 吃满 → 换回原来的手持物品。进食会先获取任务锁；如果 `treeFarm` 正在挖掘/开箱，本轮跳过，避免打断。
    如果服务端没有回进食确认包，会再用“饱食度是否真的上升”兜底判断，避免误报失败。
 
 ## 自测与调试
@@ -362,9 +443,13 @@ node index.js --block-movement        # 本次运行屏蔽所有移动包（需 
 node index.js --no-console            # 关闭交互控制台，只输出普通日志
 node tools/status-ping.js             # 看服务器版本/在线人数，不需要登录
 node tools/eat-live-test.js           # 真实进食自检（需要当前饱食度 < 20，会真的吃掉一个食物）
+node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，验证 pathfinder/移动包
+# treeFarm：先保持 dryRun=true，运行 node index.js --duration=120 观察扫描日志，确认后再改 false
 ```
 
 单测：`npm test`；语法检查：`npm run check`。
+
+> 26.3 测试服：本地用 Paper 26.3 + ViaVersion/ViaBackwards，端口 25600，1.21.4 客户端可通过 ViaBackwards 进入。26.3 的命令名有变化，例如随机刻是 `random_tick_speed`（不是 `randomTickSpeed`），搭测试场景时注意。
 
 离线登录可以用任意 `online-mode=false` 的服务端验证：把 `auth.mode` 设为 `"offline"` 并填好用户名，先 `node index.js --check` 确认配置，再 `node index.js --once` 连接。离线模式不会访问认证服务器，也不会生成 `data/session.json`。
 
@@ -374,8 +459,14 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 
 | 项目 | 结果 |
 | --- | --- |
-| 原地不动 | 20 秒内所有出站 `position` 包坐标完全一致，位移 `0.0000`，无 `player_input`/`entity_action`/`swing_arm` 等动作包 |
-| 连续在线 | 6 分钟单次连接稳定，在线状态正常；90s / 110s / 120s 多次复测无踢出 |
+| 基础移动 | 本地 vanilla 1.21.4 离线服实测：pathfinder 加载成功，从 `(5.5, -60.0, -2.5)` 走到 `(8.5, -60.0, -2.5)`（目标 4 格，`GoalNear` 范围 1，实际水平位移 3.0 格），无踢出/回弹 |
+| 待机不动 | 没有任务调用时移动服务不设置任何控制键；`--block-movement` / `movementGuard.mode=block` 会关闭物理并禁用移动服务 |
+| 自动砍树 | 本地 1.21.4 离线服实测：2 个树点（1 棵树 + 1 个空点）、1 个箱子；一轮砍 4 个原木、补种 2 棵树苗、存入 4 个原木，箱子数据确认 `oak_log x4`，耗时约 21s |
+| 高台砍高树 | 本地 1.21.4：7 格高树干 + `stand` 高台；顶部原木被砍掉、补种成功、箱子有原木存入 |
+| 修复后长跑 | 本地 1.21.4 受控短树：6 分钟 3 轮，箱子 `0 -> 32`（2 次增长），树苗最低 56，0 次树苗为 0；修复前 12 分钟长跑为箱子 `0 -> 64`、树苗最低 47，但最后两轮出现未完成树，已针对悬空原木/树冠卡住加入回收与 2 分钟重试 |
+| 白桦一小时 | 本地 1.21.4 自然白桦（4 点 + stand 高台、randomTickSpeed=100）：122 次快照、35 个周期，箱子 `54 -> 372`（14 次增长），树苗最低 90、0 次为 0；砍 318 原木、补种 51、存入 318，`success: true`。发现 1 个点位因 stand 路径被树叶挡住，1 个高处原木会每 2 分钟重试但仍未回收；另外 3 个点继续工作，箱子仍持续增长 |
+| 建筑防误砍 | 本地 1.21.4 实测：树 A 旁 3 格白桦原木墙，树 A 正常砍 4 原木/补种/存箱，墙完好；树 B 旁 1 格原木墙，触发 `nearby-logs` 跳过，树和墙都保留。单测也覆盖了垂直树干取木与 `structureGuardRadius` 跳过逻辑 |
+| 任务互斥 | 单测覆盖：占用时 `tryAcquire` 失败、排队/超时/`cancelAll`、autoEat busy 时跳过、进食后释放锁 |
 | 真实进食 | 饱食度 `16 -> 20`，熟牛肉 `18 -> 17`，服务端回了 `entity_status 9` 确认包，进食后 5 秒仍在线 |
 | 掉线重连 | `--simulate-drop` 连续 5 次强制断线全部自动恢复；服务端认证服务抽风（`authservers_down`）时也能自动重连 |
 | 令牌失效 | 缓存令牌 403 → 刷新 403 → 自动密码登录，恢复在线 |
@@ -385,12 +476,28 @@ node tools/eat-live-test.js           # 真实进食自检（需要当前饱食�
 | 微软正版登录 | 真实微软账号在 online-mode=true 正版服（Fabric，26.3 + ViaVersion，以 1.21.4 客户端连接）完成设备码授权并成功 spawn，单次在线 20s；重连复用缓存令牌，服务器一次瞬时 `unverified_username` 踢出后自动重连成功 |
 | 交互式控制台 | PTY 实测：启动提示符正常；`help` / `status` / `say` / `reconnect` / `debug` / `exit` 均生效；`reconnect` 跳过退避并恢复在线；`--no-console` 正确退回普通日志 |
 | 背包查看 | 本地离线服实测 `inv` 输出正常；显示全部 46 格（含空槽）并按终端宽度分列，80 列终端下约 10–14 行；中文名覆盖 1.21.4 的 1385 个物品 |
-| 回归测试 | `npm test` 64 项全部通过；`npm run check` 通过 |
+| 回归测试 | `npm test` 87 项全部通过；`npm run check` 通过 |
+| 26.3 测试服 | 本地 Paper **26.3** + ViaVersion/ViaBackwards，1.21.4 客户端成功 spawn（服务端 Paper）；`tools/movement-live-test.js` 走 4 格通过；建筑防误砍通过：树 A 旁 3 格墙体完好，树 B 旁 1 格触发 `nearby-logs` 跳过，树和墙都保留 |
+| 26.3 一小时白桦 | 2026-11-06 本地 Paper 26.3 + ViaVersion/ViaBackwards（1.21.4 客户端）实测：119 次采样，箱子 `0 -> 26`、3 次增长，树苗最低 58、没有为 0；累计砍 30 原木、补种 6 棵、存箱 26。按“箱子增长 + 树苗不为 0”判定 `success:true`；但约 22 分钟后 4 个点全部进入跳过/冷却，最后 35 分钟箱子不再增长，属于“达标但卡住”的长跑，卡点仍需继续修 |
+| 26.3 一小时白桦（修复后） | 2026-11-06 第二轮 1 小时：120 次采样，箱子 `0 -> 138`、14 次增长，树苗最低 59、没有为 0；累计砍 141 原木、补种 25 棵、存箱 138；26.3 上自动垫高 8 次，`no-leaves` 卡点 0 次，只剩 2 次普通不可达。`success:true`，后半段仍在持续增长 |
+| 26.3 卡点恢复（修复后） | 2026-11-06 用一小时测试结束时留下的部分残树重跑 5 分钟：4 个点全部重新进入处理，不再出现 30 分钟 `no-leaves` 锁定；白桦 A/B/C 的悬空原木被回收/补种，B/C 在 26.3 上使用自动垫高成功，D 剩 1 个悬空原木转入 2 分钟短冷却 |
+| 7 格白桦 + 自动垫脚 | 本地 1.21.4：不能直接砍时保留底部 1 节，先砍上面；7/7 原木全部砍完、补种 1 棵；自动垫脚逻辑可用。测试场景里旁边有白桦建筑挡住去路，存箱未完全验证 |
 
 ## 常见问题
 
 **为什么角色一动不动？**
-当前版本只做“登录 + 保活 + 进食”这一层，机器人待在基地原位最稳：不会走丢、不会掉进坑里，也不会因为移动额外消耗饱食度。后续接入生产任务时，移动会由任务模块显式控制。
+移动能力现在是基础能力，但**没有任务调用时不会主动移动**：物理开启，所有控制键保持松开，角色仍站在原地。启用 `treeFarm` 后它会走到树点/箱子；如果希望强制原地，用 `node index.js --block-movement`，或把 `features.movementGuard.mode` 设为 `"block"`（此时移动服务会直接禁用）。
+
+**如何配置自动砍树？**
+1. 在 `data/config.toml` 里加 `[features.treeFarm]`，把 `enabled` 设为 `true`；
+2. 用 `[[features.treeFarm.trees]]` 填树点（**泥土那一格**的 xyz），用 `[[features.treeFarm.chests]]` 填箱子坐标；
+3. 先保持 `dryRun = true`，运行 `node index.js --check` 确认配置，再 `node index.js --duration=120` 观察一轮扫描日志；
+4. 坐标和树种都确认后改 `dryRun = false`。详细字段见上文「treeFarm（默认关闭）」和 `config.example.toml`。
+
+注意：v1 只支持 1x1 小树；深色橡木/红树需要 2x2 布局，会跳过。树点之间要留出树冠空间，室内树场还要有足够光照，否则树苗不会生长。
+
+**移动能力安全吗？**
+寻路默认 `canDig = false`、`allowParkour = false`、不搭方块，并避开岩浆/火/仙人掌等危险方块；但仍然可能遇到掉落、卡住、领地保护或服务端反作弊问题。第一次在真实服务器使用时，建议先用 `tools/movement-live-test.js` 在安全区域走 4 格，再启用 `treeFarm` 的 `dryRun`。
 
 **运行起来后怎么输入命令？**
 用 `./run.sh` 在真实终端里前台运行，底部会出现 `mc-bot>` 提示符，输入 `help` 查看命令。`./start.sh` 是后台模式，没有交互终端；需要看日志用 `tail -f data/logs/afk.log`。如果前台运行但不想看到提示符，加 `--no-console`。
@@ -430,7 +537,7 @@ enabled = false
 那是服务端自己连不上认证服务器（不是你的账号或令牌问题）。程序会至少等待 15 秒再重连，通常一次就恢复；如果持续出现，说明认证服在维护，挂着等它恢复即可。
 
 **背包里没食物了怎么办？**
-程序不会自己跑去捡东西（那需要移动）。饱食度低于阈值又找不到食物时，日志会每 10 分钟写一条 `饱食度偏低，但背包里没有可安全食用的食物` 的错误。请上线补货，或者把食物放进背包（放在快捷栏或背包里都行，程序会自动切手）。
+`autoEat` 不会主动去捡食物（`treeFarm` 只捡原木/树苗）。饱食度低于阈值又找不到食物时，日志会每 10 分钟写一条 `饱食度偏低，但背包里没有可安全食用的食物` 的错误。请上线补货，或者把食物放进背包（放在快捷栏或背包里都行，程序会自动切手）。
 
 **会不会被判定为多开 / 顶号？**
 同一个账号同时只应该有一个实例。程序用 `data/instance.lock` 防止本机重复启动；如果确认没有实例在跑但提示已存在，删掉该文件即可。

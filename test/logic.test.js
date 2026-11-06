@@ -254,6 +254,7 @@ test('OfflineAuth 返回统一的离线 session，不写令牌缓存', async () 
   assert.strictEqual(options.auth, 'offline')
   assert.strictEqual(options.username, 'OfflineBot')
   assert.strictEqual(options.host, '127.0.0.1')
+  assert.strictEqual(options.physicsEnabled, true, '移动是基础能力，物理应默认开启')
   assert.ok(!('accessToken' in options), '离线登录不应携带 accessToken')
   assert.ok(!('session' in options), '离线登录不应携带正版 session')
 
@@ -300,5 +301,32 @@ test('饱食度监控：没有食物时不崩溃，只记录一次告警', async
   await monitor.check()
   assert.strictEqual(bot.consumeCalls, 0)
   assert.strictEqual(warnings.length, 1, '10 分钟内只提醒一次')
+  monitor.stop()
+})
+
+test('饱食度监控：其他任务占用角色时跳过本轮进食', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 10 })
+  const monitor = createFoodMonitor(bot, eatFeature, noopLogger, {
+    autoStart: false,
+    isBusy: () => true
+  })
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 0, 'busy 时不应该进食')
+  monitor.stop()
+})
+
+test('饱食度监控：进食期间获取并在结束后释放任务锁', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 10 })
+  let held = false
+  const monitor = createFoodMonitor(bot, eatFeature, noopLogger, {
+    autoStart: false,
+    tryAcquire: () => {
+      held = true
+      return () => { held = false }
+    }
+  })
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 1)
+  assert.strictEqual(held, false, '进食结束后必须释放锁')
   monitor.stop()
 })

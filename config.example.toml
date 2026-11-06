@@ -71,6 +71,50 @@ eatTimeoutMs = 12000          # 单次进食等待服务器确认的超时
 enabled = true
 delayMs = 1500                # 死亡后多久自动重生
 
+# ---------------- 自动砍树 / 补种 / 存箱 ----------------
+# 默认关闭：需要先填好树点和箱子坐标。树点填“泥土那一格”，不是树苗/原木那一格。
+# 一个典型的树点：泥土在 (100, 64, 100)，树苗/树干在 (100, 65, 100)。
+# 修改后先运行 node index.js --check；建议先用 dryRun = true 观察一轮再正式启用。
+[features.treeFarm]
+enabled = false
+intervalMs = 300000           # 每轮间隔（至少 60000）
+maxCycleMs = 600000           # 单轮最长执行时间，超时留给下一轮
+treeTypes = ["oak", "birch", "spruce"]  # 支持 oak/birch/spruce/jungle/acacia/cherry/pale_oak
+useTool = "never"             # never=空手（默认）；auto=优先用背包里的斧子，耐久不足再空手
+minToolDurability = 20        # useTool="auto" 时，斧子剩余耐久低于该值就不使用
+keepSaplings = 4              # 至少保留的树苗数；小于树点数量时会自动抬高到树点数量
+maxSaplings = 16              # 背包树苗上限；0=不限制。只有所有点补种完才处理多余树苗
+surplusAction = "keep"        # keep=保留不丢；chest=存进 surplusChest
+# surplusChest = { x = 110, y = 64, z = 100 }
+requireLeaves = true          # 必须附近有树叶才认作树，降低误砍玩家建筑的风险
+maxLogsPerTree = 64           # 单棵树最多砍多少个原木
+maxTreeHeight = 24            # 树干相对树点的最大高度
+structureGuardRadius = 1      # 树点旁几格内出现其他原木就保守跳过（0=关闭，最大4）
+stepBlock = "dirt"             # 7格高树自动垫1格用；没有时用背包原木；false=关闭
+maxTreesPerCycle = 0          # 每轮最多处理几棵树；0=不限制
+collectDrops = true           # 砍完是否在附近捡原木/树苗
+dropRadius = 8                # 捡掉落物的半径
+dropWaitMs = 4000             # 单棵树后等待/寻找掉落物的时间
+chestTypes = ["chest", "trapped_chest", "barrel"]  # 允许打开的容器
+dryRun = false                # true=只扫描并打印计划，不移动/不破坏/不存放
+pathTimeoutMs = 30000         # 单次寻路超时
+actionTimeoutMs = 15000       # 单次挖掘/放置/开箱超时
+
+# 树点：可以写多个 [[features.treeFarm.trees]]
+# [[features.treeFarm.trees]]
+# x = 100
+# y = 64
+# z = 100
+# sapling = "oak_sapling"     # 可选；不填则按砍掉的树/背包里可用树苗决定
+# label = "东边第一棵"         # 可选，日志里用
+# stand = { x = 101, y = 66, z = 100 }  # 可选：高台/阶梯上的站位，用于砍高处原木
+
+# 箱子：可以写多个 [[features.treeFarm.chests]]，模块会选最近的、还有空间的
+# [[features.treeFarm.chests]]
+# x = 110
+# y = 64
+# z = 100
+
 [features.healthAlert]
 enabled = true
 threshold = 10                # 生命值 <= 该值时告警

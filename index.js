@@ -22,6 +22,7 @@ async function main () {
   if (args.blockMovement) {
     if (!config.features.movementGuard.enabled) {
       console.warn('[警告] --block-movement 需要 features.movementGuard.enabled=true，当前已关闭，该参数无效。')
+      args.blockMovement = false
     } else {
       config.features.movementGuard.mode = 'block'
     }

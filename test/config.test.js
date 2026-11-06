@@ -41,16 +41,21 @@ function loadWith (overrides) {
   }
 }
 
-test('默认配置包含全部功能模块，且默认启用', () => {
+test('默认配置包含全部功能模块，默认启用状态以模块自身 defaults 为准', () => {
   const config = loadWith({})
   assert.strictEqual(config.log.dir, 'data/logs', '日志默认应写入 data/logs')
   assert.match(config.path, /config\.toml$/)
   const names = listFeatures().map((feature) => feature.name)
-  for (const name of names) {
-    assert.ok(config.features[name], `缺少默认配置 features.${name}`)
-    assert.strictEqual(config.features[name].enabled, true, `${name} 应默认启用`)
+  for (const feature of listFeatures()) {
+    assert.ok(config.features[feature.name], `缺少默认配置 features.${feature.name}`)
+    assert.strictEqual(
+      config.features[feature.name].enabled,
+      feature.defaults.enabled,
+      `${feature.name} 的默认启用状态应与模块 defaults 一致`
+    )
   }
   assert.deepStrictEqual(Object.keys(config.features).sort(), names.sort())
+  assert.strictEqual(config.features.treeFarm.enabled, false, 'treeFarm 需要坐标，必须默认关闭')
 })
 
 test('关闭 autoEat 后不再校验它的参数（开启时才会校验）', () => {
