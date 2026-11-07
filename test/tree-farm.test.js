@@ -103,6 +103,17 @@ test('treeFarm 配置校验：空点位/重复/坐标非法/树苗上限不足�
   assert.throws(() => loadTreeFarmConfig({ surplusAction: 'chest' }), /surplusChest/)
 })
 
+test('treeFarm 配置校验：x/z 使用世界水平坐标，不受 y 的 -64..320 限制', () => {
+  const config = loadTreeFarmConfig({
+    trees: [{ x: -122030, y: 63, z: 82344 }],
+    chests: [{ x: -122010, y: 64, z: 82344 }]
+  })
+  assert.strictEqual(config.features.treeFarm.trees[0].x, -122030)
+  assert.strictEqual(config.features.treeFarm.chests[0].z, 82344)
+  assert.throws(() => loadTreeFarmConfig({ trees: [{ x: 0, y: 400, z: 0 }] }), /-64\.\.320/)
+  assert.throws(() => loadTreeFarmConfig({ trees: [{ x: 1.5, y: 64, z: 0 }] }), /必须是 .* 的整数/)
+})
+
 test('treeFarm 配置校验：stand 高台坐标合法/非法', () => {
   const config = loadTreeFarmConfig({
     trees: [{ x: 0, y: 64, z: 0, stand: { x: 2, y: 66, z: 0 } }]
@@ -277,11 +288,15 @@ test('countSaplings / chooseSapling 只统计允许的树种', () => {
   assert.strictEqual(chooseSapling(bot, 'spruce', new Set(['oak']), { strict: true }), null, '显式指定 sapling 时不能换树种')
 })
 
-test('dedupeChestBlocks 合并双箱，不合并箱子+木桶', () => {
+test('dedupeChestBlocks 合并水平双箱，不合并箱子+木桶/上下叠放/斜对角', () => {
   const a = { name: 'chest', position: new Vec3(0, 64, 0) }
   const b = { name: 'chest', position: new Vec3(1, 64, 0) }
   const c = { name: 'chest', position: new Vec3(5, 64, 0) }
   const barrel = { name: 'barrel', position: new Vec3(0, 64, 1) }
+  const upper = { name: 'chest', position: new Vec3(0, 65, 0) }
+  const diagonal = { name: 'chest', position: new Vec3(1, 64, 1) }
   assert.strictEqual(dedupeChestBlocks([a, b, c]).length, 2)
   assert.strictEqual(dedupeChestBlocks([a, barrel]).length, 2)
+  assert.strictEqual(dedupeChestBlocks([a, upper]).length, 2)
+  assert.strictEqual(dedupeChestBlocks([a, diagonal]).length, 2)
 })
