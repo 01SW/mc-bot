@@ -63,9 +63,19 @@ enabled = true
 eatThreshold = 16             # 饱食度 <= 该值时自动进食（1-20）
 checkIntervalMs = 30000       # 检查间隔
 eatTimeoutMs = 12000          # 单次进食等待服务器确认的超时
+minFoodCount = 0              # 设为 >0 启用食物补货（如 10）；启用时必须配置下面的 foodPoints
+restockFoodCount = 64         # 补货目标数量（取到该数量或食物点拿空为止）
 # 可选：自定义食物优先级 / 禁食列表（取消注释即覆盖内置列表）
 # foodPriority = ["cooked_beef", "bread", "apple"]
 # foodDenylist = ["golden_apple", "chorus_fruit"]
+
+# 食物点位：可以写多个 [[features.autoEat.foodPoints]]（箱子/木桶/漏斗）。
+# stand 可选：容器在高处时，机器人先走到这个站位再开箱取食物。
+# [[features.autoEat.foodPoints]]
+# x = 110
+# y = 64
+# z = 100
+# stand = { x = 109, y = 64, z = 100 }
 
 [features.deathRespawn]
 enabled = true
@@ -95,7 +105,7 @@ maxTreesPerCycle = 0          # 每轮最多处理几棵树；0=不限制
 collectDrops = true           # 砍完是否在附近捡原木/树苗
 dropRadius = 8                # 捡掉落物的半径
 dropWaitMs = 4000             # 单棵树后等待/寻找掉落物的时间
-chestTypes = ["chest", "trapped_chest", "barrel"]  # 允许打开的容器
+chestTypes = ["chest", "trapped_chest", "barrel", "hopper"]  # 允许打开的容器
 dryRun = false                # true=只扫描并打印计划，不移动/不破坏/不存放
 pathTimeoutMs = 30000         # 单次寻路超时
 actionTimeoutMs = 15000       # 单次挖掘/放置/开箱超时
@@ -109,11 +119,13 @@ actionTimeoutMs = 15000       # 单次挖掘/放置/开箱超时
 # label = "东边第一棵"         # 可选，日志里用
 # stand = { x = 101, y = 66, z = 100 }  # 可选：高台/阶梯上的站位，用于砍高处原木
 
-# 箱子：可以写多个 [[features.treeFarm.chests]]，模块会选最近的、还有空间的
+# 容器：可以写多个 [[features.treeFarm.chests]]（箱子/木桶/漏斗），模块会选最近的、还有空间的。
+# 高处容器可以配 stand = { x, y, z }：机器人先走到这个站位，再开容器。
 # [[features.treeFarm.chests]]
 # x = 110
 # y = 64
 # z = 100
+# stand = { x = 109, y = 64, z = 100 }  # 可选：箱子在高处/隔着台阶时，站到这里再开
 
 [features.healthAlert]
 enabled = true

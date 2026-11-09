@@ -125,6 +125,21 @@ test('treeFarm 配置校验：stand 高台坐标合法/非法', () => {
   )
 })
 
+test('treeFarm：支持 hopper 容器类型和 chest stand 站位', () => {
+  assert.ok(treeFarm.CHEST_BLOCKS.has('hopper'))
+  const config = loadTreeFarmConfig({
+    chestTypes: ['chest', 'barrel', 'hopper'],
+    chests: [{ x: -121987, y: 71, z: 82387, stand: { x: -121986, y: 64, z: 82387 } }]
+  })
+  assert.deepStrictEqual(config.features.treeFarm.chestTypes, ['chest', 'barrel', 'hopper'])
+  assert.deepStrictEqual(config.features.treeFarm.chests[0].stand, { x: -121986, y: 64, z: 82387 })
+  assert.throws(() => loadTreeFarmConfig({ chestTypes: ['furnace'] }), /不支持 "furnace"/)
+  assert.throws(
+    () => loadTreeFarmConfig({ chests: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] }),
+    /stand\.y/
+  )
+})
+
 test('treeFarm 配置校验：structureGuardRadius 必须是 0..4，stepBlock 必须是字符串或 null', () => {
   assert.throws(() => loadTreeFarmConfig({ structureGuardRadius: 8 }), /structureGuardRadius/)
   const config = loadTreeFarmConfig({ structureGuardRadius: 0 })

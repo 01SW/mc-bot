@@ -51,7 +51,7 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 机器人成功进入服务器（spawn）后，以下常驻模块**默认启用**，无需额外参数：
 
 - **autoReconnect**：掉线、被踢、登录/进服超时、长时间收不到数据包都会自动重连。
-- **autoEat**：饱食度 `<= eatThreshold`（默认 16）时自动吃背包里的安全食物。
+- **autoEat**：饱食度 `<= eatThreshold`（默认 16）时自动吃背包里的安全食物；背包食物总数低于 `minFoodCount` 时自动去配置的食物点位取食物。
 - **movementGuard**：补发 `tick_end`，兼容 26.3 服务端；必要时可切换为屏蔽移动包。
 - **idleWatchdog**：连接假死（长时间无数据包）时主动断开重连。
 - **deathRespawn**：意外死亡后自动重生。
@@ -98,7 +98,7 @@ control.tasks             // 连接级 TaskLock（任务互斥）
 | --- | --- | --- | --- | --- |
 | `movementGuard` | connection | 启用 | `mode: "auto" \| "tick-end" \| "block"` | 移动包兼容修复 |
 | `idleWatchdog` | connection | 启用 | `intervalMs` | 假死检测，超时阈值见 `reconnect.idleWatchdogMs` |
-| `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist` | 自动进食 |
+| `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist`、`minFoodCount`、`restockFoodCount`、`foodPoints` | 自动进食 / 食物补货 |
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
 | `treeFarm` | connection | **关闭** | `trees`、`chests`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
 | `healthAlert` | connection | 启用 | `threshold` | 低血量告警 |
@@ -290,6 +290,14 @@ enabled = true
 eatThreshold = 16
 checkIntervalMs = 30000
 eatTimeoutMs = 12000
+minFoodCount = 10          # 背包食物不足时去食物点位补货；0=关闭
+restockFoodCount = 64
+
+[[features.autoEat.foodPoints]]
+x = 110
+y = 64
+z = 100
+# stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时的站位
 
 [features.deathRespawn]
 enabled = true
@@ -313,6 +321,9 @@ enabled = true
 | `autoEat.eatTimeoutMs` | 单次进食等待服务器确认的超时 | `12000` |
 | `autoEat.foodPriority` | 可选：自定义食物优先顺序 | 内置列表（熟肉 > 面包 > 苹果…） |
 | `autoEat.foodDenylist` | 可选：禁止自动食用的物品 | 内置黑名单，见下 |
+| `autoEat.minFoodCount` | 背包安全食物总数低于该值时去食物点位补货；`0` 关闭 | `0` |
+| `autoEat.restockFoodCount` | 补货目标数量（取到该数量或食物点拿空） | `64` |
+| `autoEat.foodPoints` | 食物点位（箱子/木桶/漏斗），可多个；支持 `stand` 站位 | 空 |
 | `movementGuard.mode` | `auto` / `tick-end` / `block` | `auto` |
 | `idleWatchdog.intervalMs` | 假死检测间隔 | `10000` |
 | `deathRespawn.delayMs` | 死亡后等待多久重生 | `1500` |
@@ -347,11 +358,12 @@ sapling = "oak_sapling"       # 可选；显式指定后不会换成其他树种
 x = 110
 y = 64
 z = 100
+# stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时，先走到这个站位再开
 ```
 
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
-| `trees` / `chests` | 树点（泥土格）和箱子坐标，可多个 | 空，启用时必须配置 |
+| `trees` / `chests` | 树点（泥土格）和容器坐标（箱子/木桶/漏斗），可多个 | 空，启用时必须配置 |
 | `intervalMs` | 每轮间隔，上一轮结束后再计时，不会重叠 | `300000` |
 | `maxCycleMs` | 单轮最长执行时间，超时留给下一轮 | `600000` |
 | `treeTypes` | 目标树种：oak/birch/spruce/jungle/acacia/cherry/pale_oak | `oak, birch, spruce` |
@@ -365,7 +377,7 @@ z = 100
 | `stepBlock` | 7 格高树自动垫 1 格用的方块（dirt/cobblestone/木板/原木）；`false` 关闭 | `dirt` |
 | `maxTreesPerCycle` | 每轮最多处理几棵树；`0` = 不限制 | `0` |
 | `collectDrops` / `dropRadius` / `dropWaitMs` | 是否捡原木/树苗，以及等待时间 | `true` / `8` / `4000` |
-| `chestTypes` | 允许打开的容器：chest/trapped_chest/barrel | 全部 |
+| `chestTypes` | 允许打开的容器：chest/trapped_chest/barrel/hopper | 全部 |
 | `dryRun` | 只扫描并打印计划，不移动/不破坏/不存放；**首次配置强烈建议先开** | `false` |
 | `pathTimeoutMs` / `actionTimeoutMs` | 单次寻路 / 挖掘/放置/开箱超时 | `30000` / `15000` |
 
@@ -426,7 +438,7 @@ z = 100
    - 踢出原因会分类（令牌 / 重复登录 / 移动包 / 封禁），重复登录会等 30s 再连。
 
 6. **进食**
-   `autoEat` 每 30 秒检查 `bot.food`，`<= eatThreshold` 时从背包挑一种安全的食物：切到手上 → `use_item` → 吃满 → 换回原来的手持物品。进食会先获取任务锁；如果 `treeFarm` 正在挖掘/开箱，本轮跳过，避免打断。
+   `autoEat` 每 30 秒检查 `bot.food`，`<= eatThreshold` 时从背包挑一种安全的食物：切到手上 → `use_item` → 吃满 → 换回原来的手持物品。背包安全食物总数低于 `minFoodCount` 时，会先去 `foodPoints` 取食物（只取安全食物，取到 `restockFoodCount` 或食物点拿空）；高处容器用 `stand` 指定站位。补货和进食都会先获取任务锁；如果 `treeFarm` 正在挖掘/开箱，本轮跳过，避免打断。
    如果服务端没有回进食确认包，会再用“饱食度是否真的上升”兜底判断，避免误报失败。
 
 ## 自测与调试
@@ -537,7 +549,7 @@ enabled = false
 那是服务端自己连不上认证服务器（不是你的账号或令牌问题）。程序会至少等待 15 秒再重连，通常一次就恢复；如果持续出现，说明认证服在维护，挂着等它恢复即可。
 
 **背包里没食物了怎么办？**
-`autoEat` 不会主动去捡食物（`treeFarm` 只捡原木/树苗）。饱食度低于阈值又找不到食物时，日志会每 10 分钟写一条 `饱食度偏低，但背包里没有可安全食用的食物` 的错误。请上线补货，或者把食物放进背包（放在快捷栏或背包里都行，程序会自动切手）。
+`autoEat` 不会主动去捡地上的食物（`treeFarm` 只捡原木/树苗）。如果配置了 `foodPoints`，背包食物低于 `minFoodCount` 时会自动去食物点位取；如果没配或者食物点位也空了，饱食度低时日志会每 10 分钟写一条 `饱食度偏低，但背包里没有可安全食用的食物` 的错误。也可以直接往背包里放食物，程序会自动切手。
 
 **会不会被判定为多开 / 顶号？**
 同一个账号同时只应该有一个实例。程序用 `data/instance.lock` 防止本机重复启动；如果确认没有实例在跑但提示已存在，删掉该文件即可。

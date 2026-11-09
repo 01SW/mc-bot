@@ -68,6 +68,36 @@ test('关闭 autoEat 后不再校验它的参数（开启时才会校验）', ()
   )
 })
 
+test('autoEat 食物点位配置校验', () => {
+  const config = loadWith({
+    features: {
+      autoEat: {
+        minFoodCount: 10,
+        restockFoodCount: 64,
+        foodPoints: [{ x: -121986, y: 64, z: 82387, stand: { x: -121985, y: 64, z: 82387 } }]
+      }
+    }
+  })
+  assert.strictEqual(config.features.autoEat.minFoodCount, 10)
+  assert.deepStrictEqual(config.features.autoEat.foodPoints[0].stand, { x: -121985, y: 64, z: 82387 })
+  assert.throws(
+    () => loadWith({ features: { autoEat: { minFoodCount: 10, foodPoints: [] } } }),
+    /foodPoints/
+  )
+  assert.throws(
+    () => loadWith({ features: { autoEat: { minFoodCount: 10, restockFoodCount: 5, foodPoints: [{ x: 0, y: 64, z: 0 }] } } }),
+    /restockFoodCount/
+  )
+  assert.throws(
+    () => loadWith({ features: { autoEat: { minFoodCount: 10, foodPoints: [{ x: 0, y: 400, z: 0 }] } } }),
+    /foodPoints\[0\]\.y/
+  )
+  assert.throws(
+    () => loadWith({ features: { autoEat: { minFoodCount: 10, foodPoints: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] } } }),
+    /foodPoints\[0\]\.stand\.y/
+  )
+})
+
 test('功能模块参数非法时给出带模块名的错误', () => {
   assert.throws(
     () => loadWith({ features: { movementGuard: { mode: 'teleport' } } }),

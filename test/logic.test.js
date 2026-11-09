@@ -7,7 +7,7 @@ const os = require('os')
 const path = require('path')
 const toml = require('@iarna/toml')
 
-const { pickFoodItem, candidateFoods, eatOnce, createFoodMonitor } = require('../lib/features/auto-eat')
+const { pickFoodItem, candidateFoods, eatOnce, createFoodMonitor, countFood, containerFoods, withdrawFood } = require('../lib/features/auto-eat')
 const { classifyKickReason } = require('../lib/kick')
 const { backoffDelay } = require('../lib/features/auto-reconnect')
 const { describeReason, formatPosition } = require('../lib/util/format')
@@ -98,6 +98,49 @@ test('同优先级时按回复饱食度从高到低排序', () => {
   })
   const names = candidateFoods(bot, eatFeature).map((entry) => entry.item.name)
   assert.deepStrictEqual(names, ['bread', 'apple'])
+})
+
+test('countFood 只统计可安全食用的食物数量', () => {
+  const bot = fakeBot({
+    items: [
+      { name: 'bread', slot: 36, count: 3 },
+      { name: 'cooked_beef', slot: 37, count: 5 },
+      { name: 'golden_apple', slot: 38, count: 1 },
+      { name: 'rotten_flesh', slot: 39, count: 2 },
+      { name: 'stone', slot: 40, count: 64 }
+    ]
+  })
+  assert.strictEqual(countFood(bot, eatFeature), 8)
+})
+
+test('containerFoods 只取安全食物，并按优先级排序', () => {
+  const bot = fakeBot({})
+  const container = {
+    containerItems: () => [
+      { name: 'apple', type: 'apple', metadata: 0, count: 2, nbt: null },
+      { name: 'cooked_beef', type: 'cooked_beef', metadata: 0, count: 4, nbt: null },
+      { name: 'golden_apple', type: 'golden_apple', metadata: 0, count: 1, nbt: null },
+      { name: 'stone', type: 'stone', metadata: 0, count: 64, nbt: null }
+    ]
+  }
+  assert.deepStrictEqual(containerFoods(bot, container, eatFeature).map((entry) => entry.item.name), ['cooked_beef', 'apple'])
+})
+
+test('withdrawFood 按目标数量取食物，不会超拿', async () => {
+  const bot = fakeBot({ items: [] })
+  const calls = []
+  const container = {
+    containerItems: () => [
+      { name: 'bread', type: 'bread', metadata: 0, count: 32, nbt: null },
+      { name: 'apple', type: 'apple', metadata: 0, count: 8, nbt: null }
+    ],
+    async withdraw (type, metadata, count, nbt) {
+      calls.push({ type, metadata, count })
+    }
+  }
+  const result = await withdrawFood(bot, container, eatFeature, 10, noopLogger)
+  assert.strictEqual(result.withdrawn, 10)
+  assert.deepStrictEqual(calls, [{ type: 'bread', metadata: 0, count: 10 }])
 })
 
 test('eatOnce 正常进食并恢复原本手持物品', async () => {
@@ -313,6 +356,53 @@ test('饱食度监控：其他任务占用角色时跳过本轮进食', async ()
   await monitor.check()
   assert.strictEqual(bot.consumeCalls, 0, 'busy 时不应该进食')
   monitor.stop()
+})
+
+test('饱食度监控：背包食物低于 minFoodCount 时触发食物点位补货', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 9 }], food: 20 })
+  const feature = { ...eatFeature, minFoodCount: 10, restockFoodCount: 64, foodPoints: [{ x: 0, y: 64, z: 0 }] }
+  let calls = 0
+  let held = false
+  const monitor = createFoodMonitor(bot, feature, noopLogger, {
+    autoStart: false,
+    tryAcquire: () => {
+      held = true
+      return () => { held = false }
+    },
+    restockFood: async () => {
+      calls++
+      assert.strictEqual(held, true, '补货期间必须持有任务锁')
+      return { ok: true, reason: 'withdrawn', withdrawn: 55, foodBefore: 9, foodAfter: 64 }
+    }
+  })
+  await monitor.check()
+  assert.strictEqual(calls, 1)
+  assert.strictEqual(held, false, '补货结束后必须释放任务锁')
+  assert.strictEqual(bot.consumeCalls, 0, '饱食度已满时补货后不应进食')
+  monitor.stop()
+})
+
+test('饱食度监控：食物数量足够或任务忙时不会去食物点位', async () => {
+  const enough = fakeBot({ items: [{ name: 'bread', slot: 36, count: 10 }], food: 20 })
+  const feature = { ...eatFeature, minFoodCount: 10, restockFoodCount: 64, foodPoints: [{ x: 0, y: 64, z: 0 }] }
+  let calls = 0
+  const monitorA = createFoodMonitor(enough, feature, noopLogger, {
+    autoStart: false,
+    restockFood: async () => { calls++; return { ok: true, reason: 'enough', withdrawn: 0 } }
+  })
+  await monitorA.check()
+  monitorA.stop()
+  assert.strictEqual(calls, 0)
+
+  const low = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 20 })
+  const monitorB = createFoodMonitor(low, feature, noopLogger, {
+    autoStart: false,
+    isBusy: () => true,
+    restockFood: async () => { calls++; return { ok: true, reason: 'withdrawn', withdrawn: 61 } }
+  })
+  await monitorB.check()
+  monitorB.stop()
+  assert.strictEqual(calls, 0)
 })
 
 test('饱食度监控：进食期间获取并在结束后释放任务锁', async () => {
