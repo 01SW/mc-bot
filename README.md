@@ -359,6 +359,12 @@ x = 110
 y = 64
 z = 100
 # stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时，先走到这个站位再开
+
+[[features.treeFarm.saplingPoints]]
+x = 111
+y = 64
+z = 100
+# stand = { x = 110, y = 64, z = 100 }  # 可选：树苗容器在高处时的站位
 ```
 
 | 字段 | 说明 | 默认 |
@@ -368,15 +374,16 @@ z = 100
 | `maxCycleMs` | 单轮最长执行时间，超时留给下一轮 | `600000` |
 | `treeTypes` | 目标树种：oak/birch/spruce/jungle/acacia/cherry/pale_oak | `oak, birch, spruce` |
 | `useTool` | `never` 空手；`auto` 使用剩余耐久 > `minToolDurability` 的斧子 | `never` |
-| `keepSaplings` | 至少保留的树苗数；小于树点数量时自动抬高到树点数量 | `0` |
-| `maxSaplings` | 背包树苗上限；`0` = 不限制。只有所有点补种完才处理多余树苗 | `0` |
+| `keepSaplings` | 至少保留的树苗数；低于该值会去 `saplingPoints` 补货，小于树点数量时自动抬高到树点数量 | `0` |
+| `maxSaplings` | 背包树苗上限；补货目标数量；`0` = 不限制 | `0` |
+| `saplingPoints` | 树苗补给容器（箱子/木桶/漏斗），可多个；支持 `stand` | 空 |
 | `surplusAction` | `keep` 保留不丢；`chest` 存进 `surplusChest`（不会直接丢在脚下） | `keep` |
 | `requireLeaves` | 必须附近有树叶才认作树，降低误砍建筑风险 | `true` |
 | `maxLogsPerTree` / `maxTreeHeight` | 单棵树原木数、高度上限 | `64` / `24` |
 | `structureGuardRadius` | 树点旁几格内出现其他目标树种原木时保守跳过；`0` 关闭 | `1` |
 | `stepBlock` | 7 格高树自动垫 1 格用的方块（dirt/cobblestone/木板/原木）；`false` 关闭 | `dirt` |
 | `maxTreesPerCycle` | 每轮最多处理几棵树；`0` = 不限制 | `0` |
-| `collectDrops` / `dropRadius` / `dropWaitMs` | 是否捡原木/树苗，以及等待时间 | `true` / `8` / `4000` |
+| `collectDrops` / `dropRadius` / `dropWaitMs` | 是否捡原木/树苗；全部砍完后等待多久再**扫描一次**地面掉落（只扫一遍） | `true` / `8` / `4000` |
 | `chestTypes` | 允许打开的容器：chest/trapped_chest/barrel/hopper | 全部 |
 | `dryRun` | 只扫描并打印计划，不移动/不破坏/不存放；**首次配置强烈建议先开** | `false` |
 | `pathTimeoutMs` / `actionTimeoutMs` | 单次寻路 / 挖掘/放置/开箱超时 | `30000` / `15000` |
@@ -394,6 +401,7 @@ z = 100
 - 如果机器人为了靠近原木走到树叶上，移动失败时会尝试向下清理脚底树叶回到地面，然后重试寻路/存箱。
 - 已确认是树的点位，树叶消失但仍有竖直原木时按“残树”继续砍/回收，不会锁 30 分钟；`no-leaves` 且没有原木的点冷却 2 分钟，其他不可达/布局不支持的点冷却 5 分钟。
 - 双箱会自动去重；优先最近且还有空间的箱子；所有箱子满时告警，原木留在背包，下一轮再试。
+- 背包树苗低于 `keepSaplings` 且还有树要砍/点要补时，会先去 `saplingPoints` 取树苗（取到 `maxSaplings` 或 `keepSaplings`）；树苗点位也空时，本轮不再砍伐，避免把树砍空。
 - 多余树苗不会直接 `toss` 到脚下（会被立刻捡回来），默认保留，或存到 `surplusChest`。
 - 任务锁：挖掘、放置、开箱期间会持有 `control.tasks`；`autoEat` 拿不到锁会跳过本轮，避免关掉箱子窗口或打断挖掘。
 

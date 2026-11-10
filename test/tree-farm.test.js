@@ -125,6 +125,35 @@ test('treeFarm 配置校验：stand 高台坐标合法/非法', () => {
   )
 })
 
+test('boundingDropArea 覆盖所有砍过的树并加上掉落半径', () => {
+  const area = treeFarm.boundingDropArea([new Vec3(0, 64, 0), new Vec3(10, 64, 0)], 8)
+  assert.strictEqual(area.center.x, 5)
+  assert.strictEqual(area.center.y, 64)
+  assert.strictEqual(area.radius, 13)
+  assert.strictEqual(treeFarm.boundingDropArea([], 8), null)
+})
+
+test('treeFarm：saplingPoints 支持 stand 并校验坐标', () => {
+  const config = loadTreeFarmConfig({
+    saplingPoints: [{ x: -121988, y: 67, z: 82383, stand: { x: -121987, y: 64, z: 82383 } }]
+  })
+  assert.deepStrictEqual(config.features.treeFarm.saplingPoints[0], {
+    x: -121988,
+    y: 67,
+    z: 82383,
+    stand: { x: -121987, y: 64, z: 82383 }
+  })
+  assert.throws(
+    () => loadTreeFarmConfig({ saplingPoints: [{ x: 0, y: 400, z: 0 }] }),
+    /saplingPoints\[0\]\.y/
+  )
+  assert.throws(
+    () => loadTreeFarmConfig({ saplingPoints: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] }),
+    /saplingPoints\[0\]\.stand\.y/
+  )
+  assert.throws(() => loadTreeFarmConfig({ saplingPoints: 'bad' }), /saplingPoints/)
+})
+
 test('treeFarm：支持 hopper 容器类型和 chest stand 站位', () => {
   assert.ok(treeFarm.CHEST_BLOCKS.has('hopper'))
   const config = loadTreeFarmConfig({
