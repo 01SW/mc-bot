@@ -94,8 +94,6 @@ useTool = "never"             # never=空手（默认）；auto=优先用背包�
 minToolDurability = 20        # useTool="auto" 时，斧子剩余耐久低于该值就不使用
 keepSaplings = 4              # 至少保留的树苗数；低于该值会去 saplingPoints 补货，小于树点数量时自动抬高
 maxSaplings = 16              # 背包树苗上限；0=不限制。只有所有点补种完才处理多余树苗
-surplusAction = "keep"        # keep=保留不丢；chest=存进 surplusChest
-# surplusChest = { x = 110, y = 64, z = 100 }
 requireLeaves = true          # 必须附近有树叶才认作树，降低误砍玩家建筑的风险
 maxLogsPerTree = 64           # 单棵树最多砍多少个原木
 maxTreeHeight = 24            # 树干相对树点的最大高度
@@ -134,6 +132,16 @@ actionTimeoutMs = 15000       # 单次挖掘/放置/开箱超时
 # y = 64
 # z = 100
 # stand = { x = 110, y = 64, z = 100 }  # 可选：箱子在高处/隔着台阶时，站到这里再开
+
+# 通用垃圾箱：treeFarm 的树苗箱满了以后，多余树苗会存到这里。
+# 其他模块以后也可以复用这些点位。
+[features.trash]
+enabled = true
+# [[features.trash.points]]
+# x = 110
+# y = 64
+# z = 100
+# stand = { x = 109, y = 64, z = 100 }
 
 [features.healthAlert]
 enabled = true

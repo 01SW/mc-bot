@@ -100,7 +100,6 @@ test('treeFarm 配置校验：空点位/重复/坐标非法/树苗上限不足�
   assert.throws(() => loadTreeFarmConfig({ trees: [{ x: 0, y: 64, z: 0 }, { x: 1, y: 64, z: 0 }], maxSaplings: 1 }), /maxSaplings 不能小于树点数量/)
   assert.throws(() => loadTreeFarmConfig({ treeTypes: ['dark_oak'] }), /treeTypes 不支持/)
   assert.throws(() => loadTreeFarmConfig({ trees: [{ x: 0, y: 64, z: 0, sapling: 'dark_oak_sapling' }] }), /不是受支持的树苗|不在 treeTypes/)
-  assert.throws(() => loadTreeFarmConfig({ surplusAction: 'chest' }), /surplusChest/)
 })
 
 test('treeFarm 配置校验：x/z 使用世界水平坐标，不受 y 的 -64..320 限制', () => {

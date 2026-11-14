@@ -100,7 +100,8 @@ control.tasks             // 连接级 TaskLock（任务互斥）
 | `idleWatchdog` | connection | 启用 | `intervalMs` | 假死检测，超时阈值见 `reconnect.idleWatchdogMs` |
 | `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist`、`minFoodCount`、`restockFoodCount`、`foodPoints` | 自动进食 / 食物补货 |
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
-| `treeFarm` | connection | **关闭** | `trees`、`chests`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
+| `treeFarm` | connection | **关闭** | `trees`、`chests`、`saplingPoints`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
+| `trash` | connection | 启用 | `points`、`containerTypes` | 通用垃圾箱，供 treeFarm 等模块存放多余物品 |
 | `healthAlert` | connection | 启用 | `threshold` | 低血量告警 |
 | `chatLog` | connection | 启用 | — | 聊天/系统消息记录 |
 | `autoReconnect` | session | 启用 | —（退避参数在 `reconnect.*`） | 自动重连策略 |
@@ -343,7 +344,6 @@ treeTypes = ["oak", "birch", "spruce"]
 useTool = "never"          # never=空手；auto=优先用耐久足够的斧子
 keepSaplings = 4
 maxSaplings = 16
-surplusAction = "keep"     # keep=不丢；chest=存进 surplusChest
 requireLeaves = true
 dryRun = false
 
@@ -377,7 +377,6 @@ z = 100
 | `keepSaplings` | 至少保留的树苗数；低于该值会去 `saplingPoints` 补货，小于树点数量时自动抬高到树点数量 | `0` |
 | `maxSaplings` | 背包树苗上限；补货目标数量；`0` = 不限制 | `0` |
 | `saplingPoints` | 树苗补给容器（箱子/木桶/漏斗），可多个；支持 `stand` | 空 |
-| `surplusAction` | `keep` 保留不丢；`chest` 存进 `surplusChest`（不会直接丢在脚下） | `keep` |
 | `requireLeaves` | 必须附近有树叶才认作树，降低误砍建筑风险 | `true` |
 | `maxLogsPerTree` / `maxTreeHeight` | 单棵树原木数、高度上限 | `64` / `24` |
 | `structureGuardRadius` | 树点旁几格内出现其他目标树种原木时保守跳过；`0` 关闭 | `1` |
@@ -402,8 +401,28 @@ z = 100
 - 已确认是树的点位，树叶消失但仍有竖直原木时按“残树”继续砍/回收，不会锁 30 分钟；`no-leaves` 且没有原木的点冷却 2 分钟，其他不可达/布局不支持的点冷却 5 分钟。
 - 双箱会自动去重；优先最近且还有空间的箱子；所有箱子满时告警，原木留在背包，下一轮再试。
 - 背包树苗低于 `keepSaplings` 且还有树要砍/点要补时，会先去 `saplingPoints` 取树苗（取到 `maxSaplings` 或 `keepSaplings`）；树苗点位也空时，本轮不再砍伐，避免把树砍空。
-- 多余树苗不会直接 `toss` 到脚下（会被立刻捡回来），默认保留，或存到 `surplusChest`。
+- 多余树苗不会直接 `toss` 到脚下（会被立刻捡回来）：每轮开始时先把超过 `maxSaplings` 的部分存回 `saplingPoints`；如果树苗箱也满了，再存进 `features.trash.points` 通用垃圾箱；都满时告警，避免占满背包导致木头吸不进去。
 - 任务锁：挖掘、放置、开箱期间会持有 `control.tasks`；`autoEat` 拿不到锁会跳过本轮，避免关掉箱子窗口或打断挖掘。
+
+### trash（通用垃圾箱）
+
+所有模块都可以复用的垃圾箱点位。`treeFarm` 的树苗箱满了以后，会把多余树苗存到这里；其他模块以后也可以调用同一套点位。
+
+```toml
+[features.trash]
+enabled = true
+
+[[features.trash.points]]
+x = 110
+y = 64
+z = 100
+# stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时的站位
+```
+
+| 字段 | 说明 | 默认 |
+| --- | --- | --- |
+| `trash.points` | 垃圾箱容器点位（箱子/木桶/漏斗），可多个；支持 `stand` | 空 |
+| `trash.containerTypes` | 允许存放的容器类型 | chest/trapped_chest/barrel/hopper |
 
 ### reconnect / log
 

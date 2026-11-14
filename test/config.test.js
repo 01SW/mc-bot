@@ -98,6 +98,31 @@ test('autoEat 食物点位配置校验', () => {
   )
 })
 
+test('trash 通用垃圾箱配置校验', () => {
+  const config = loadWith({
+    features: {
+      trash: {
+        enabled: true,
+        points: [{ x: -121986, y: 64, z: 82387, stand: { x: -121985, y: 64, z: 82387 } }]
+      }
+    }
+  })
+  assert.strictEqual(config.features.trash.enabled, true)
+  assert.deepStrictEqual(config.features.trash.points[0].stand, { x: -121985, y: 64, z: 82387 })
+  assert.throws(
+    () => loadWith({ features: { trash: { enabled: true, points: [{ x: 0, y: 400, z: 0 }] } } }),
+    /points\[0\]\.y/
+  )
+  assert.throws(
+    () => loadWith({ features: { trash: { enabled: true, points: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] } } }),
+    /points\[0\]\.stand\.y/
+  )
+  assert.throws(
+    () => loadWith({ features: { trash: { enabled: true, containerTypes: ['furnace'] } } }),
+    /containerTypes/
+  )
+})
+
 test('功能模块参数非法时给出带模块名的错误', () => {
   assert.throws(
     () => loadWith({ features: { movementGuard: { mode: 'teleport' } } }),
