@@ -133,8 +133,8 @@ actionTimeoutMs = 15000       # 单次挖掘/放置/开箱超时
 # z = 100
 # stand = { x = 110, y = 64, z = 100 }  # 可选：箱子在高处/隔着台阶时，站到这里再开
 
-# 通用垃圾箱：treeFarm 的树苗箱满了以后，多余树苗会存到这里。
-# 其他模块以后也可以复用这些点位。
+# 通用垃圾箱：treeFarm 的树苗箱满了以后，多余树苗会存到这里；
+# inventoryCleanup 也会把背包里非白名单的物品存到这里。
 [features.trash]
 enabled = true
 # [[features.trash.points]]
@@ -142,6 +142,27 @@ enabled = true
 # y = 64
 # z = 100
 # stand = { x = 109, y = 64, z = 100 }
+
+# ---------------- 背包白名单清理 ----------------
+# 开启后按白名单模式定期清理背包：只保留白名单里的物品，其他物品存进上面
+# [features.trash] 配置的垃圾箱点位（不会直接丢在地上）。
+#
+# 白名单由已启用的其他模块自动注册，模块关闭就不再提供：
+#   autoEat  -> 所有可安全食用的食物（foodDenylist 里的除外）
+#   treeFarm -> treeTypes 对应的原木/树苗，以及 stepBlock 垫脚方块
+# 也可以用下面的 alwaysKeep 手动补充。
+#
+# 默认关闭：开启前务必配置 [features.trash] 的 points，并建议先用 dryRun = true 观察一轮。
+[features.inventoryCleanup]
+enabled = false
+intervalMs = 300000          # 每轮检查间隔（至少 60000）
+initialDelayMs = 15000       # 进服后多久开始第一次清理
+dryRun = false               # true=只打印会丢弃哪些物品，不移动/不开箱
+keepTools = true             # 不丢弃工具/武器/盾/打火石/不死图腾（避免丢掉砍树工具；盔甲/副手始终保留）
+alwaysKeep = []              # 额外手动白名单，例如 ["torch", "cobblestone"]
+allowEmptyWhitelist = false  # 白名单为空时是否照样清理（false=跳过，防止把背包清空）
+pathTimeoutMs = 30000        # 单次寻路超时
+actionTimeoutMs = 15000      # 单次开箱/存入超时
 
 [features.healthAlert]
 enabled = true

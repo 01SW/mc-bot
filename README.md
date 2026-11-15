@@ -4,7 +4,7 @@
 
 本仓库是一个 Minecraft 机器人项目，用 [mineflayer](https://github.com/PrismarineJS/mineflayer) 驱动。目标场景是**基地内值守 + 自动化生产**：机器人登录服务器后常驻基地，持续完成重复性劳动。
 
-当前版本在基础设施层之上加入了**基础移动/寻路能力**和**自动砍树模块**：登录 → 进服 → 保持在线 → 自动重连 → 自动进食 →（可选）自动砍树/补种/存箱。代码已按**功能模块化**重构：每个行为都是 `lib/features/` 下的独立模块，可在配置里单独启停；基地内的具体生产任务会以同样方式作为新模块接入。移动是基础能力，没有任务调用时角色不会自己走动。
+当前版本在基础设施层之上加入了**基础移动/寻路能力**、**自动砍树模块**和**背包白名单清理模块**：登录 → 进服 → 保持在线 → 自动重连 → 自动进食 →（可选）自动砍树/补种/存箱 →（可选）定期清理背包杂物。代码已按**功能模块化**重构：每个行为都是 `lib/features/` 下的独立模块，可在配置里单独启停；基地内的具体生产任务会以同样方式作为新模块接入。移动是基础能力，没有任务调用时角色不会自己走动。
 
 > 项目处于**重新开发阶段**：不保留与旧版本配置、旧路径的向后兼容，文档与配置均以当前代码为准。
 
@@ -59,7 +59,7 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 - **chatLog**：把聊天/系统消息写进日志。
 - **邮件告警（可选，默认关闭）**：配置 `[alert]` 后，死亡、模块异常、进程异常、长时间离线/恢复会发邮件，详见下文「alert（邮件告警）」。
 
-另外，**基础移动能力**随每个连接创建（pathfinder + 物理），但没有任务调用时不会移动；**treeFarm** 默认关闭，需要配置树点/箱子坐标后手动启用（见下文）。
+另外，**基础移动能力**随每个连接创建（pathfinder + 物理），但没有任务调用时不会移动；**treeFarm** 默认关闭，需要配置树点/箱子坐标后手动启用（见下文）；**inventoryCleanup** 也默认关闭，需要先配好垃圾箱点位（见下文）。
 
 每一项都可以在 `data/config.toml` 的 `features.<模块名>.enabled` 里关闭。**关闭的模块不会创建实例，也不再校验它的参数**。
 
@@ -86,10 +86,20 @@ control.isActive()        // 连接是否仍然有效
 control.tasks             // 连接级 TaskLock（任务互斥）
 ```
 
-每个连接还会创建两个基础服务，作为 `create()` 的额外参数传给模块：
+每个连接还会创建以下基础服务，作为 `create()` 的额外参数传给模块：
 
-- `movement`：基于 `mineflayer-pathfinder` 的移动服务。物理默认开启，但只有显式调用 `movement.gotoNear()` / `gotoBlock()` 才会移动；`movementGuard=block` 或 `--block-movement` 时服务不可用，任务应直接跳过。
+- `movement`：基于 `mineflayer-pathfinder` 的移动服务。物理默认开启，但只有显式调用 `movement.gotoNear()` / `gotoBlock()` 才会移动；同一连接上的寻路请求会串行排队，避免两个模块同时设置 pathfinder 目标而互相取消；`movementGuard=block` 或 `--block-movement` 时服务不可用，任务应直接跳过。
 - `tasks`：连接级任务锁。`autoEat` 用 `tryAcquire()`，拿不到锁就跳过本轮；生产任务用 `acquire(name, timeoutMs)` 在挖掘/放置/开箱等关键动作前后持锁。
+- `whitelist`：连接级背包白名单注册表。需要长期保留某些物品的模块在 `create()` 里注册，清理模块每轮汇总一次：
+
+  ```js
+  whitelist.register('treeFarm', {
+    description: '砍树模块：目标树种的原木/树苗、垫脚方块',
+    items: () => ['oak_log', 'oak_sapling', 'dirt']  // 延迟求值，查询时才调用
+  })
+  ```
+
+  同一个 `id` 重复注册会覆盖旧来源；`register()` 返回注销函数。`autoEat` 注册所有可安全食用的食物，`treeFarm` 注册 `treeTypes` 对应的原木/树苗和 `stepBlock`。模块关闭时不会注册，它需要的物品就不会被白名单保护。
 - `alerts`：进程级邮件告警服务（未配置时存在但不会发信）。模块可调用 `alerts.notify(event, { level, title, details, dedupeKey })` 主动告警；不关心邮件时忽略即可。
 
 模块之间不直接依赖，新增功能不需要改动主循环。
@@ -103,7 +113,8 @@ control.tasks             // 连接级 TaskLock（任务互斥）
 | `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist`、`minFoodCount`、`restockFoodCount`、`foodPoints` | 自动进食 / 食物补货 |
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
 | `treeFarm` | connection | **关闭** | `trees`、`chests`、`saplingPoints`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
-| `trash` | connection | 启用 | `points`、`containerTypes` | 通用垃圾箱，供 treeFarm 等模块存放多余物品 |
+| `trash` | connection | 启用 | `points`、`containerTypes` | 通用垃圾箱，供 treeFarm、inventoryCleanup 存放多余物品 |
+| `inventoryCleanup` | connection | **关闭** | `intervalMs`、`alwaysKeep`、`keepTools`、`dryRun` | 背包白名单清理：非白名单物品定期存入 trash 点位 |
 | `healthAlert` | connection | 启用 | `threshold` | 低血量告警（日志 + 邮件） |
 | `chatLog` | connection | 启用 | — | 聊天/系统消息记录 |
 | `autoReconnect` | session | 启用 | —（退避参数在 `reconnect.*`） | 自动重连策略 |
@@ -128,7 +139,7 @@ module.exports = {
   description: '一句话说明',
   defaults: { enabled: true },  // 自动并入默认配置
   validate (featureConfig) { return [] },   // 只在该模块启用时调用
-  create ({ bot, logger, config, featureConfig, control, movement, tasks, alerts }) {
+  create ({ bot, logger, config, featureConfig, control, movement, tasks, alerts, whitelist }) {
     return { start () {}, stop () {} }
   }
 }
@@ -415,7 +426,7 @@ z = 100
 
 ### trash（通用垃圾箱）
 
-所有模块都可以复用的垃圾箱点位。`treeFarm` 的树苗箱满了以后，会把多余树苗存到这里；其他模块以后也可以调用同一套点位。
+所有模块都可以复用的垃圾箱点位。`treeFarm` 的树苗箱满了以后，会把多余树苗存到这里；`inventoryCleanup` 会把背包里非白名单的物品存到这里。
 
 ```toml
 [features.trash]
@@ -432,6 +443,52 @@ z = 100
 | --- | --- | --- |
 | `trash.points` | 垃圾箱容器点位（箱子/木桶/漏斗），可多个；支持 `stand` | 空 |
 | `trash.containerTypes` | 允许存放的容器类型 | chest/trapped_chest/barrel/hopper |
+
+### inventoryCleanup（背包白名单清理，默认关闭）
+
+生产模块只清理自己关心的物品，时间一长背包里会积压木棍、泥土之类的杂物，最后连木头都存不进去。`inventoryCleanup` 负责统一兜底：**定期扫描背包，只保留白名单里的物品，其他物品存进 `features.trash` 的点位**（不会直接丢在地上）。
+
+白名单由**已启用的其他模块**在连接建立时自动注册，模块关闭就不再提供：
+
+| 来源模块 | 加入白名单的物品 |
+| --- | --- |
+| `autoEat` | 所有可安全食用的食物（`foodDenylist` 里的不会加入） |
+| `treeFarm` | `treeTypes` 对应的原木/树苗，以及 `stepBlock` 垫脚方块 |
+| 本模块 | `alwaysKeep` 里手动列出的物品 |
+
+也就是说，`autoEat` 开着，食物就不会被清掉；`treeFarm` 开着，树苗和原木就不会被清掉；新增的生产模块在 `create()` 里调用 `whitelist.register()` 即可接入，不需要改清理模块。
+
+```toml
+[features.inventoryCleanup]
+enabled = false
+intervalMs = 300000          # 每轮检查间隔（至少 60000）
+initialDelayMs = 15000       # 进服后多久开始第一次清理
+dryRun = false               # true=只打印会丢弃哪些物品，不移动/不开箱
+keepTools = true             # 不丢弃工具/武器/盾/打火石/不死图腾（盔甲/副手始终保留）
+alwaysKeep = []              # 额外手动白名单，例如 ["torch", "cobblestone"]
+allowEmptyWhitelist = false  # 白名单为空时是否照样清理（false=跳过）
+pathTimeoutMs = 30000
+actionTimeoutMs = 15000
+```
+
+| 字段 | 说明 | 默认 |
+| --- | --- | --- |
+| `intervalMs` | 检查间隔，最小 60000 | 300000 |
+| `initialDelayMs` | 进服后首次清理延迟 | 15000 |
+| `dryRun` | 只扫描并打印要丢的物品，不移动/不开箱 | false |
+| `keepTools` | 保护镐/斧/锹/锄/剑/鱼竿、剪刀、打火石、刷子、盾、不死图腾 | true |
+| `alwaysKeep` | 手动白名单物品名 | 空 |
+| `allowEmptyWhitelist` | 白名单为空时是否仍然清理（危险，默认拒绝） | false |
+| `pathTimeoutMs` / `actionTimeoutMs` | 寻路 / 开箱存入超时 | 30000 / 15000 |
+
+行为要点：
+
+- 每轮扫描**快捷栏 + 主背包**（mineflayer 的存入接口覆盖范围；穿戴中的盔甲和副手始终保留）。没有非白名单物品时不会移动，只有确实需要丢弃时才去垃圾箱。
+- 仓库型任务用 `tryAcquire` 抢任务锁：`treeFarm` 正在挖掘/开箱时直接跳过，60 秒后重试，不会排队卡住生产任务。
+- 垃圾箱满了或点位不可用时，物品留在背包并在下一轮重试，同时按 10 分钟间隔告警；不会把物品 `toss` 到脚下。
+- 白名单为空（例如 `autoEat` / `treeFarm` 都关了、`alwaysKeep` 也没配）时默认跳过清理，避免把背包清空；确实想清空时把 `allowEmptyWhitelist` 设为 `true`。
+- 任何一个白名单来源读取异常时，本轮直接跳过（名单不完整，继续清理可能把该模块的物品当垃圾丢掉）。
+- 第一次启用建议先 `dryRun = true` 跑一轮，确认日志里的“会丢弃”列表符合预期后再关闭演练。
 
 ### reconnect / log
 
@@ -535,7 +592,7 @@ node index.js --test-email     # 按配置发送一封测试邮件
 ## 工作原理（为什么它能一直挂着）
 
 1. **移动是基础能力，但默认不移动**
-   每个连接都会加载 `mineflayer-pathfinder`，`physicsEnabled: true`，但所有控制键默认松开；只有任务显式调用 `movement.gotoNear()` / `gotoBlock()` 才会走动。`movementGuard=block` 或 `--block-movement` 时，连接层会关闭物理并禁用移动服务，避免“客户端动了、服务端没动”的错位。
+   每个连接都会加载 `mineflayer-pathfinder`，`physicsEnabled: true`，但所有控制键默认松开；只有任务显式调用 `movement.gotoNear()` / `gotoBlock()` 才会走动。pathfinder 只有一个 goal，所以同一连接的寻路请求会排队串行执行（失败/超时后自动轮到下一个），两个模块不会互相取消目标。`movementGuard=block` 或 `--block-movement` 时，连接层会关闭物理并禁用移动服务，避免“客户端动了、服务端没动”的错位。
 
 2. **任务互斥**
    同一个连接上的所有“会操作角色”的动作共用一把 `TaskLock`。`autoEat` 用 `tryAcquire()`，拿不到就跳过本轮；`treeFarm` 在挖掘/放置/开箱等关键动作前后 `acquire()/release()`。这样不会出现“进食切手持物打断挖掘”或“开箱时被自动进食关窗口”。
@@ -607,6 +664,8 @@ node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，�
 | 白桦一小时 | 本地 1.21.4 自然白桦（4 点 + stand 高台、randomTickSpeed=100）：122 次快照、35 个周期，箱子 `54 -> 372`（14 次增长），树苗最低 90、0 次为 0；砍 318 原木、补种 51、存入 318，`success: true`。发现 1 个点位因 stand 路径被树叶挡住，1 个高处原木会每 2 分钟重试但仍未回收；另外 3 个点继续工作，箱子仍持续增长 |
 | 建筑防误砍 | 本地 1.21.4 实测：树 A 旁 3 格白桦原木墙，树 A 正常砍 4 原木/补种/存箱，墙完好；树 B 旁 1 格原木墙，触发 `nearby-logs` 跳过，树和墙都保留。单测也覆盖了垂直树干取木与 `structureGuardRadius` 跳过逻辑 |
 | 任务互斥 | 单测覆盖：占用时 `tryAcquire` 失败、排队/超时/`cancelAll`、autoEat busy 时跳过、进食后释放锁 |
+| 寻路排队 | 实机暴露两个模块同时 `goto` 会互相取消（`The goal was changed before it could be completed!`），已改为每个连接一个寻路队列；单测覆盖串行执行、超时后继续排队、`stop()`/`close()` 取消排队请求 |
+| 背包白名单清理 | 2026-11-15 实机（mc.ws01.ltd，`home1`）：白名单 35 种（autoEat 32 种食物 + treeFarm 3 项），前两次检查与 treeFarm 周期重叠、未执行丢弃（60s 重试），之后成功走到垃圾箱 `(-122025, 64, 82298)`，把 `stick×11、lead×2` 共 13 个非白名单物品全部存入，耗时 20s；同一次连接里 treeFarm 正常砍 2 棵/13 原木、补种 2、存箱 13 |
 | 真实进食 | 饱食度 `16 -> 20`，熟牛肉 `18 -> 17`，服务端回了 `entity_status 9` 确认包，进食后 5 秒仍在线 |
 | 掉线重连 | `--simulate-drop` 连续 5 次强制断线全部自动恢复；服务端认证服务抽风（`authservers_down`）时也能自动重连 |
 | 令牌失效 | 缓存令牌 403 → 刷新 403 → 自动密码登录，恢复在线 |
