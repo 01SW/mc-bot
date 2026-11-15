@@ -8,6 +8,7 @@ const path = require('path')
 const { parseArgs, printHelp, printConfigCheck, printFeatureList } = require('./lib/cli')
 const { loadConfig, mergeDefaults } = require('./lib/config')
 const { Logger } = require('./lib/logger')
+const { createAlertService } = require('./lib/alerts')
 const { run } = require('./lib/app')
 
 async function main () {
@@ -44,6 +45,27 @@ async function main () {
     maxFiles: config.log.maxFiles,
     level: args.verbose ? 'debug' : 'info'
   })
+
+  if (args.testEmail) {
+    const alerts = createAlertService({ config, logger })
+    if (!alerts.enabled) {
+      if (alerts.initError) {
+        console.error(`[错误] 邮件告警初始化失败：${alerts.initError}`)
+      } else {
+        console.error('[错误] 邮件告警未启用。请先在配置文件里设置 [alert] enabled = true，并填好 [alert.email]。')
+      }
+      return 1
+    }
+    console.log(`正在通过 ${config.alert.email.host}:${config.alert.email.port} 发送测试邮件到：${config.alert.email.to.join(', ')}`)
+    const result = await alerts.sendTest()
+    await alerts.close(3000)
+    if (result.ok) {
+      console.log('测试邮件已发送，请检查收件箱（也看看垃圾邮件）。')
+      return 0
+    }
+    console.error(`[错误] 测试邮件发送失败：${result.error}`)
+    return 1
+  }
 
   return run({ config, args, logger, root: __dirname })
 }

@@ -158,3 +158,50 @@ dir = "data/logs"             # 日志目录
 file = "bot.log"              # 日志文件名
 maxBytes = 10485760           # 单文件上限（10MB）
 maxFiles = 5                  # 轮转保留份数
+
+# ============================================================
+# 邮件告警（长期挂机强烈建议开启）
+# ============================================================
+# 默认关闭。填好 SMTP 后把 enabled 改成 true，先运行：
+#   node index.js --check        校验配置（不连接、不发信）
+#   node index.js --test-email   发送一封测试邮件
+#
+# 会发邮件的场景：
+#   * 机器人死亡；
+#   * 生命值低于 features.healthAlert.threshold；
+#   * 功能模块执行/启动/停止异常，或进程未捕获异常；
+#   * 连续离线、一直连不上、或频繁掉线始终没有稳定在线超过 offlineAlertMs；
+#   * 恢复稳定在线后的恢复通知；
+#   * 可选：进程启动/退出通知、定时状态报告。
+#
+# 防刷屏：同类告警 dedupeMs 内只发一封；每小时最多 maxPerHour 封。
+# 邮件里会附带运行状态和最近 includeRecentLogs 行日志，方便不看日志时定位。
+[alert]
+enabled = false
+minLevel = "error"            # 哪些日志额外发邮件：error（推荐）/ warn（更吵）
+dedupeMs = 600000             # 同类告警最短重复间隔（10 分钟；日志类错误至少 6 小时）
+maxPerHour = 12               # 每小时最多发送封数；0 = 不限制
+includeRecentLogs = 40        # 邮件里附带最近多少行日志；0 = 不附带
+startupNotify = false         # 进程启动时发一封（systemd 频繁重启时会较多）
+shutdownNotify = false        # 进程正常结束或收到 SIGINT/SIGTERM 时发一封
+offlineAlertMs = 600000       # 连续离线/未稳定在线超过 10 分钟发告警；0 = 关闭
+offlineRepeatMs = 86400000    # 一直没恢复时每 24 小时再提醒；0 = 只提醒一次
+heartbeatHours = 0            # 定时状态报告；0 = 关闭，例如 24 = 每天一封
+
+[alert.email]
+# 常见服务商：
+#   QQ 邮箱     smtp.qq.com:465     secure = true   密码填“授权码”
+#   163 邮箱    smtp.163.com:465    secure = true   密码填“授权码”
+#   Gmail       smtp.gmail.com:465  secure = true   密码填“应用专用密码”
+#   企业/自建   smtp.example.com:587 secure = false  使用 STARTTLS
+host = "smtp.qq.com"
+port = 465
+secure = true                 # 465 用 true（隐式 TLS）；587 用 false（STARTTLS）
+requireTLS = true             # secure=false 时强制 STARTTLS；内网明文 SMTP 才改 false
+user = ""                     # SMTP 账号，通常填完整邮箱
+password = ""                 # SMTP 授权码/应用专用密码，不是邮箱登录密码
+from = ""                     # 发件人；留空则使用 user
+to = []                       # 收件人，例如 ["you@example.com"]，可多个
+subjectPrefix = "[mc-bot]"
+timeoutMs = 20000             # SMTP 连接/发送超时
+tlsRejectUnauthorized = true  # 只有自签证书的内网 SMTP 才改成 false

@@ -55,8 +55,9 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 - **movementGuard**：补发 `tick_end`，兼容 26.3 服务端；必要时可切换为屏蔽移动包。
 - **idleWatchdog**：连接假死（长时间无数据包）时主动断开重连。
 - **deathRespawn**：意外死亡后自动重生。
-- **healthAlert**：生命值过低时写一条告警。
+- **healthAlert**：生命值过低时写一条告警（配置 `[alert]` 后同时发邮件）。
 - **chatLog**：把聊天/系统消息写进日志。
+- **邮件告警（可选，默认关闭）**：配置 `[alert]` 后，死亡、模块异常、进程异常、长时间离线/恢复会发邮件，详见下文「alert（邮件告警）」。
 
 另外，**基础移动能力**随每个连接创建（pathfinder + 物理），但没有任务调用时不会移动；**treeFarm** 默认关闭，需要配置树点/箱子坐标后手动启用（见下文）。
 
@@ -89,6 +90,7 @@ control.tasks             // 连接级 TaskLock（任务互斥）
 
 - `movement`：基于 `mineflayer-pathfinder` 的移动服务。物理默认开启，但只有显式调用 `movement.gotoNear()` / `gotoBlock()` 才会移动；`movementGuard=block` 或 `--block-movement` 时服务不可用，任务应直接跳过。
 - `tasks`：连接级任务锁。`autoEat` 用 `tryAcquire()`，拿不到锁就跳过本轮；生产任务用 `acquire(name, timeoutMs)` 在挖掘/放置/开箱等关键动作前后持锁。
+- `alerts`：进程级邮件告警服务（未配置时存在但不会发信）。模块可调用 `alerts.notify(event, { level, title, details, dedupeKey })` 主动告警；不关心邮件时忽略即可。
 
 模块之间不直接依赖，新增功能不需要改动主循环。
 
@@ -102,9 +104,11 @@ control.tasks             // 连接级 TaskLock（任务互斥）
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
 | `treeFarm` | connection | **关闭** | `trees`、`chests`、`saplingPoints`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
 | `trash` | connection | 启用 | `points`、`containerTypes` | 通用垃圾箱，供 treeFarm 等模块存放多余物品 |
-| `healthAlert` | connection | 启用 | `threshold` | 低血量告警 |
+| `healthAlert` | connection | 启用 | `threshold` | 低血量告警（日志 + 邮件） |
 | `chatLog` | connection | 启用 | — | 聊天/系统消息记录 |
 | `autoReconnect` | session | 启用 | —（退避参数在 `reconnect.*`） | 自动重连策略 |
+
+> 邮件告警是独立于功能模块的通知通道，配置在 `[alert]`，不受 `features.*` 开关影响；默认关闭，需要填写 SMTP 后手动开启。
 
 查看当前配置下的模块状态：
 
@@ -124,7 +128,7 @@ module.exports = {
   description: '一句话说明',
   defaults: { enabled: true },  // 自动并入默认配置
   validate (featureConfig) { return [] },   // 只在该模块启用时调用
-  create ({ bot, logger, config, featureConfig, control, movement, tasks }) {
+  create ({ bot, logger, config, featureConfig, control, movement, tasks, alerts }) {
     return { start () {}, stop () {} }
   }
 }
@@ -150,9 +154,13 @@ lib/
   console-commands.js 控制台命令（status / say / reconnect / exit 等）
   kick.js            踢出原因分类
   lock.js            单实例锁
-  logger.js          带时间戳和轮转的文件日志
+  logger.js          带时间戳和轮转的文件日志（含最近日志环形缓冲 + 告警钩子）
   task-lock.js       连接级任务互斥锁（autoEat / 生产任务共用）
   movement/index.js  基础移动服务（pathfinder + 物理 + 安全 Movements）
+  alerts/
+    index.js         邮件告警中心（模板、去重、限流、队列、重试）
+    email.js         SMTP 发送（nodemailer，支持 465 隐式 TLS / 587 STARTTLS）
+    offline-monitor.js 离线/恢复判断（含频繁掉线累计）
   auth/
     index.js         登录方式注册表（按 auth.mode 选择 provider）
     yggdrasil.js     外置登录（validate / refresh / authenticate + 令牌缓存）
@@ -171,7 +179,7 @@ lib/
     chat-log.js      聊天/系统消息记录
   protocol/movement.js  tick_end 补发 / 移动包屏蔽
   util/                异步工具、格式化工具
-test/                单元测试（模块开关、配置校验、进食、移动/任务锁、砍树逻辑、控制台）
+test/                单元测试（模块开关、配置校验、进食、移动/任务锁、砍树逻辑、告警、控制台）
 tools/status-ping.js 查询服务器版本 / 在线人数（不登录）
 tools/eat-live-test.js 真实进食自检
 tools/movement-live-test.js 真实移动自检（走 4 格，验证 pathfinder/移动包）
@@ -244,6 +252,7 @@ mc-bot> say hello
 | `respawn` | 死亡状态下请求重生 |
 | `reconnect` | 立即断开并重连（不强制刷新令牌） |
 | `relogin` | 下次连接强制刷新登录令牌后重连 |
+| `alert status` / `alert test` | 查看邮件告警状态 / 发送测试邮件（别名 `mail` / `email`） |
 | `features` | 查看功能模块开关 |
 | `debug [on\|off]` | 查看或切换调试日志 |
 | `clear` | 清屏（保留历史命令） |
@@ -432,6 +441,97 @@ z = 100
 | `log.dir` / `log.file` | 日志目录与文件名 |
 | `log.maxBytes` / `log.maxFiles` | 单文件上限与保留份数（默认 10MB × 5） |
 
+### alert（邮件告警，默认关闭）
+
+长期挂机时没人天天看日志。配置 `[alert]` 后，机器人会通过 SMTP 把关键事件发到邮箱；它独立于 `features.*` 功能开关，默认关闭，没填 SMTP 时不会发任何邮件。
+
+**会发邮件的场景**
+
+| 场景 | 级别 | 说明 |
+| --- | --- | --- |
+| 机器人死亡 | 错误 | 附带死亡坐标、维度、生命/饱食度、在线时长；`deathRespawn` 启用时随后自动重生 |
+| 生命值过低 | 警告 | `features.healthAlert.threshold` 触发；恢复后再次低于阈值会重新提醒 |
+| 功能模块异常 | 错误 | 模块启动/停止/`onSpawn` 异常，以及模块内部 `logger.error`（由 `minLevel` 控制） |
+| 未捕获异常 | 错误 | `uncaughtException` / `unhandledRejection`；1 分钟内连续 3 次会先尽量发信再退出 |
+| 长时间离线 | 错误 | 连续离线，或反复短暂进服但一直没稳定在线，超过 `offlineAlertMs` |
+| 恢复在线 | 提示 | 离线告警发出后，重新稳定在线时通知 |
+| 进程启动/退出 | 提示 | 可选，`startupNotify` / `shutdownNotify` |
+| 定时状态报告 | 提示 | 可选，`heartbeatHours` |
+
+> 死亡告警在连接层处理，即使关闭 `features.deathRespawn` 也仍然会发；低血量告警需要 `features.healthAlert` 开启。
+
+**配置示例**
+
+```toml
+[alert]
+enabled = true
+minLevel = "error"            # error（推荐）/ warn（会很吵）
+dedupeMs = 600000             # 同类告警 10 分钟内只发一封（日志类错误至少 6 小时）
+maxPerHour = 12               # 每小时最多 12 封，防止故障刷屏
+includeRecentLogs = 40        # 邮件里附最近 40 行日志
+offlineAlertMs = 600000       # 连续离线/未稳定 10 分钟告警；0=关闭
+offlineRepeatMs = 86400000    # 一直没恢复则每 24 小时再提醒；0=只提醒一次
+heartbeatHours = 0            # 24 = 每天一封状态报告
+
+[alert.email]
+host = "smtp.qq.com"
+port = 465
+secure = true
+requireTLS = true
+user = "bot@example.com"
+password = "SMTP 授权码"       # 不是邮箱登录密码
+to = ["you@example.com"]
+```
+
+**常见 SMTP**
+
+| 服务 | host | port | secure | 密码 |
+| --- | --- | --- | --- | --- |
+| QQ 邮箱 | `smtp.qq.com` | 465 | true | 邮箱设置里生成的“授权码” |
+| 163 邮箱 | `smtp.163.com` | 465 | true | 授权码 |
+| Gmail | `smtp.gmail.com` | 465 | true | 应用专用密码（需开启两步验证） |
+| 企业/自建 | `smtp.example.com` | 587 | false | 登录密码；`requireTLS=true` 会强制 STARTTLS |
+
+**字段**
+
+| 字段 | 说明 | 默认 |
+| --- | --- | --- |
+| `alert.enabled` | 总开关 | `false` |
+| `alert.minLevel` | 哪些日志额外发邮件：`error` / `warn` | `error` |
+| `alert.dedupeMs` | 同一类告警最短重复间隔（日志类错误另有 6 小时下限，避免故障期间刷屏） | `600000`（10 分钟） |
+| `alert.maxPerHour` | 每小时最多发几封；`0` = 不限制 | `12` |
+| `alert.includeRecentLogs` | 邮件附带最近多少行日志；`0` = 不附带 | `40` |
+| `alert.startupNotify` / `shutdownNotify` | 启动/退出通知 | `false` |
+| `alert.offlineAlertMs` | 连续离线/未稳定在线多久后告警；`0` = 关闭 | `600000`（10 分钟） |
+| `alert.offlineRepeatMs` | 一直没恢复时重复提醒间隔；`0` = 只提醒一次 | `86400000`（24 小时） |
+| `alert.heartbeatHours` | 定时状态报告间隔；`0` = 关闭 | `0` |
+| `alert.email.host` / `port` / `secure` | SMTP 地址、端口、是否隐式 TLS | 必填 / `465` / `true` |
+| `alert.email.requireTLS` | `secure=false` 时强制 STARTTLS | `true` |
+| `alert.email.user` / `password` | SMTP 账号和授权码；无认证的内网中继可留空 | 有认证时必填 |
+| `alert.email.from` | 发件人；留空使用 `user` | 空 |
+| `alert.email.to` | 收件人，字符串或数组 | 必填 |
+| `alert.email.subjectPrefix` | 主题前缀 | `[mc-bot]` |
+| `alert.email.timeoutMs` | SMTP 连接/发送超时 | `20000` |
+| `alert.email.tlsRejectUnauthorized` | 校验证书；只有自签证书的内网 SMTP 才改 `false` | `true` |
+
+**验证**
+
+```bash
+node index.js --check          # 校验 [alert] 配置，不连接、不发信
+node index.js --test-email     # 按配置发送一封测试邮件
+```
+
+交互控制台也可以输入 `alert status` 查看发送统计，或 `alert test` 发测试邮件。邮件里会附上主机名、账号/服务器、连接状态、位置、生命/饱食度、最近断开原因和最近日志，正常情况下不用再登录服务器翻日志。
+
+**防刷屏**
+
+- 同类事件在 `dedupeMs` 内只发一封，下一封会注明“期间另有 N 次未发送”；日志类错误（密码错误、网络异常、模块报错）至少 6 小时才重复；
+- 每小时最多 `maxPerHour` 封，超出的直接丢弃并写一条本地日志；
+- 离线提醒默认 10 分钟触发，之后每 24 小时才重复；
+- 启动/退出/心跳默认关闭，需要时再开。
+
+> 邮件发不出去时先看 `--test-email` 的报错：465 配 `secure=true`、587 配 `secure=false`，QQ/163 必须用授权码而不是登录密码，`from` 留空会使用 `user`。另外，进程被 `kill -9`、断电或内核 OOM 直接杀掉时来不及发邮件；长期部署建议用 systemd `Restart=always` 并配合外部监控，邮件告警主要负责“程序还活着但机器人出问题”的情况。
+
 ## 工作原理（为什么它能一直挂着）
 
 1. **移动是基础能力，但默认不移动**
@@ -480,6 +580,7 @@ node index.js --verbose               # 更详细的日志（调试级别）
 node index.js --version=26.1          # 临时换协议版本
 node index.js --block-movement        # 本次运行屏蔽所有移动包（需 movementGuard 启用）
 node index.js --no-console            # 关闭交互控制台，只输出普通日志
+node index.js --test-email            # 按 [alert] 配置发送测试邮件
 node tools/status-ping.js             # 看服务器版本/在线人数，不需要登录
 node tools/eat-live-test.js           # 真实进食自检（需要当前饱食度 < 20，会真的吃掉一个食物）
 node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，验证 pathfinder/移动包
@@ -515,7 +616,8 @@ node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，�
 | 微软正版登录 | 真实微软账号在 online-mode=true 正版服（Fabric，26.3 + ViaVersion，以 1.21.4 客户端连接）完成设备码授权并成功 spawn，单次在线 20s；重连复用缓存令牌，服务器一次瞬时 `unverified_username` 踢出后自动重连成功 |
 | 交互式控制台 | PTY 实测：启动提示符正常；`help` / `status` / `say` / `reconnect` / `debug` / `exit` 均生效；`reconnect` 跳过退避并恢复在线；`--no-console` 正确退回普通日志 |
 | 背包查看 | 本地离线服实测 `inv` 输出正常；显示全部 46 格（含空槽）并按终端宽度分列，80 列终端下约 10–14 行；中文名覆盖 1.21.4 的 1385 个物品 |
-| 回归测试 | `npm test` 87 项全部通过；`npm run check` 通过 |
+| 邮件告警 | 本地假 SMTP 实测：`--test-email`、启动/错误/退出通知均能送达；同一连接错误在 6 小时去重窗口内只发一封；单测覆盖模板、限流、重试、离线/恢复判断 |
+| 回归测试 | `npm test` 全部通过；`npm run check` 通过 |
 | 26.3 测试服 | 本地 Paper **26.3** + ViaVersion/ViaBackwards，1.21.4 客户端成功 spawn（服务端 Paper）；`tools/movement-live-test.js` 走 4 格通过；建筑防误砍通过：树 A 旁 3 格墙体完好，树 B 旁 1 格触发 `nearby-logs` 跳过，树和墙都保留 |
 | 26.3 一小时白桦 | 2026-11-06 本地 Paper 26.3 + ViaVersion/ViaBackwards（1.21.4 客户端）实测：119 次采样，箱子 `0 -> 26`、3 次增长，树苗最低 58、没有为 0；累计砍 30 原木、补种 6 棵、存箱 26。按“箱子增长 + 树苗不为 0”判定 `success:true`；但约 22 分钟后 4 个点全部进入跳过/冷却，最后 35 分钟箱子不再增长，属于“达标但卡住”的长跑，卡点仍需继续修 |
 | 26.3 一小时白桦（修复后） | 2026-11-06 第二轮 1 小时：120 次采样，箱子 `0 -> 138`、14 次增长，树苗最低 59、没有为 0；累计砍 141 原木、补种 25 棵、存箱 138；26.3 上自动垫高 8 次，`no-leaves` 卡点 0 次，只剩 2 次普通不可达。`success:true`，后半段仍在持续增长 |

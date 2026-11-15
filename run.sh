@@ -17,7 +17,7 @@ fi
 
 mkdir -p data
 
-if [ ! -d node_modules/mineflayer ]; then
+if [ ! -d node_modules/mineflayer ] || [ ! -d node_modules/nodemailer ]; then
   echo "未找到依赖，正在执行 npm install ..."
   npm install --no-audit --no-fund || exit 1
 fi
