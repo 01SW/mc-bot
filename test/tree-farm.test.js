@@ -22,7 +22,12 @@ const {
   findNearbyLogs,
   findLooseLogs,
   scanPoint,
-  dedupeChestBlocks
+  dedupeChestBlocks,
+  horizontalDistance,
+  pillarStepAllowed,
+  STEP_MAX_CLIMB,
+  STEP_MAX_HORIZONTAL,
+  STUCK_TIMEOUT_LIMIT
 } = treeFarm
 
 function block (name, x, y, z, extra = {}) {
@@ -342,4 +347,32 @@ test('dedupeChestBlocks 合并水平双箱，不合并箱子+木桶/上下叠放
   assert.strictEqual(dedupeChestBlocks([a, barrel]).length, 2)
   assert.strictEqual(dedupeChestBlocks([a, upper]).length, 2)
   assert.strictEqual(dedupeChestBlocks([a, diagonal]).length, 2)
+})
+
+test('horizontalDistance 只算水平距离，坐标非法时返回 Infinity', () => {
+  assert.strictEqual(horizontalDistance(new Vec3(0, 64, 0), new Vec3(3, 90, 4)), 5)
+  assert.strictEqual(horizontalDistance(new Vec3(0, 64, 0), new Vec3(0, 64, 0)), 0)
+  assert.strictEqual(horizontalDistance(null, new Vec3(0, 64, 0)), Infinity)
+  assert.strictEqual(horizontalDistance({ x: NaN, y: 0, z: 0 }, new Vec3(0, 0, 0)), Infinity)
+})
+
+test('pillarStepAllowed：贴着树干才允许垫，且不能无限往上垒（对应 17 格高塔事故）', () => {
+  // 贴着目标：前 STEP_MAX_CLIMB 格允许
+  for (let climbed = 0; climbed < STEP_MAX_CLIMB; climbed++) {
+    assert.strictEqual(pillarStepAllowed(1, climbed), true, `climbed=${climbed} 应该允许`)
+  }
+  // 垫够上限后不再允许（旧代码是 64 格，会把背包方块垫光）
+  assert.strictEqual(pillarStepAllowed(1, STEP_MAX_CLIMB), false)
+  assert.strictEqual(pillarStepAllowed(1, 16), false)
+  // 水平距离超限：竖直方向再怎么垫也没用，直接不允许
+  assert.strictEqual(pillarStepAllowed(STEP_MAX_HORIZONTAL + 0.01, 0), false)
+  assert.strictEqual(pillarStepAllowed(7, 0), false)
+  assert.strictEqual(pillarStepAllowed(Infinity, 0), false)
+  // 参数可覆盖（按单个树高收紧）
+  assert.strictEqual(pillarStepAllowed(2, 2, 2), false)
+  assert.strictEqual(pillarStepAllowed(4, 0, 4, 5), true)
+  // 常量本身要克制：一轮最多垫几格，不能回到“垫到没方块”的老路
+  assert.ok(STEP_MAX_CLIMB >= 1 && STEP_MAX_CLIMB <= 6)
+  assert.ok(STEP_MAX_HORIZONTAL >= 2 && STEP_MAX_HORIZONTAL <= 4)
+  assert.ok(STUCK_TIMEOUT_LIMIT >= 2 && STUCK_TIMEOUT_LIMIT <= 5)
 })
