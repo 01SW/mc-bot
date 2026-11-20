@@ -420,3 +420,47 @@ test('饱食度监控：进食期间获取并在结束后释放任务锁', async
   assert.strictEqual(held, false, '进食结束后必须释放锁')
   monitor.stop()
 })
+
+test('eatOnce 第一口没生效时会自动再吃一口', async () => {
+  const { EventEmitter } = require('node:events')
+  const bus = new EventEmitter()
+  const bread = { name: 'bread', slot: 37, count: 3 }
+  let eats = 0
+  const bot = fakeBot({ items: [bread], food: 12 })
+  bot.on = bus.on.bind(bus)
+  bot.removeListener = bus.removeListener.bind(bus)
+  bot.consume = async function () {
+    eats++
+    bot.consumeCalls = eats
+    // 第一口“吃了没效果”，第二口才真的回血并推 health 包
+    if (eats >= 2) {
+      bot.food = 17
+      bus.emit('health')
+    }
+  }
+
+  const result = await eatOnce(bot, eatFeature, noopLogger)
+
+  assert.strictEqual(bot.consumeCalls, 2)
+  assert.strictEqual(result.ok, true)
+  assert.strictEqual(result.ineffective, false)
+  assert.strictEqual(result.attempts, 2)
+  assert.strictEqual(result.foodAfter, 17)
+})
+
+test('eatOnce 两次都没生效时标记 ineffective，不会无限重试', async () => {
+  const { EventEmitter } = require('node:events')
+  const bus = new EventEmitter()
+  const bread = { name: 'bread', slot: 37, count: 3 }
+  const bot = fakeBot({ items: [bread], food: 12 })
+  bot.on = bus.on.bind(bus)
+  bot.removeListener = bus.removeListener.bind(bus)
+  bot.consume = async function () { bot.consumeCalls++ }
+
+  const result = await eatOnce(bot, eatFeature, noopLogger)
+
+  assert.strictEqual(bot.consumeCalls, 2)
+  assert.strictEqual(result.ok, true)
+  assert.strictEqual(result.ineffective, true)
+  assert.strictEqual(result.foodAfter, 12)
+})
