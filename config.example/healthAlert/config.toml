@@ -1,0 +1,3 @@
+# 低血量告警（对应旧版的 [features.healthAlert]）
+enabled = true
+threshold = 10                # 生命值 <= 该值时告警

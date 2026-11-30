@@ -1,0 +1,20 @@
+# ============================================================
+# 邮件告警的 SMTP 账号（对应旧版的 [alert.email]）
+#
+# 常见服务商：
+#   QQ 邮箱     smtp.qq.com:465     secure = true   密码填“授权码”
+#   163 邮箱    smtp.163.com:465    secure = true   密码填“授权码”
+#   Gmail       smtp.gmail.com:465  secure = true   密码填“应用专用密码”
+#   企业/自建   smtp.example.com:587 secure = false  使用 STARTTLS
+# ============================================================
+host = "smtp.qq.com"
+port = 465
+secure = true                 # 465 用 true（隐式 TLS）；587 用 false（STARTTLS）
+requireTLS = true             # secure=false 时强制 STARTTLS；内网明文 SMTP 才改 false
+user = ""                     # SMTP 账号，通常填完整邮箱
+password = ""                 # SMTP 授权码/应用专用密码，不是邮箱登录密码
+from = ""                     # 发件人；留空则使用 user
+to = []                       # 收件人，例如 ["you@example.com"]，可多个
+subjectPrefix = "[mc-bot]"
+timeoutMs = 20000             # SMTP 连接/发送超时
+tlsRejectUnauthorized = true  # 只有自签证书的内网 SMTP 才改成 false

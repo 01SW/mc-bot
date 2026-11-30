@@ -1,0 +1,12 @@
+# 自动进食（对应旧版的 [features.autoEat]）
+# 食物点位放在同目录的 food-points/ 下，每个文件一个点位。
+enabled = true
+eatThreshold = 16             # 饱食度 <= 该值时自动进食（1-20）
+checkIntervalMs = 30000       # 检查间隔
+eatTimeoutMs = 12000          # 单次进食等待服务器确认的超时
+minFoodCount = 0              # 设为 >0 启用食物补货（如 10）；启用时 food-points/ 至少一个文件
+restockFoodCount = 64         # 补货目标数量（取到该数量或食物点拿空为止）
+
+# 可选：自定义食物优先级 / 禁食列表（取消注释即覆盖内置列表）
+# foodPriority = ["cooked_beef", "bread", "apple"]
+# foodDenylist = ["golden_apple", "chorus_fruit"]

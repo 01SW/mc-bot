@@ -10,6 +10,7 @@ const { EventEmitter } = require('node:events')
 const toml = require('@iarna/toml')
 
 const { loadConfig } = require('../lib/config')
+const { writeConfigDir } = require('./helpers/config')
 const { createAlertService } = require('../lib/alerts')
 const { createEmailTransport } = require('../lib/alerts/email')
 const { OfflineMonitor } = require('../lib/alerts/offline-monitor')
@@ -51,13 +52,12 @@ function alertConfig (overrides = {}) {
 
 function loadWith (alertOverrides = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-alert-'))
-  const file = path.join(dir, 'config.toml')
-  fs.writeFileSync(file, toml.stringify({
+  writeConfigDir(dir, {
     auth: { mode: 'offline', username: 'Tester' },
     alert: alertConfig(alertOverrides)
-  }))
+  })
   try {
-    return loadConfig(file)
+    return loadConfig(dir)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

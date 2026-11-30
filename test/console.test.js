@@ -5,22 +5,19 @@ const assert = require('node:assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const toml = require('@iarna/toml')
 
 const { Logger } = require('../lib/logger')
 const { createConsoleCommands } = require('../lib/console-commands')
 const { sanitizeText, ConsoleUI } = require('../lib/console')
 const { formatDuration } = require('../lib/util/format')
 const { loadConfig } = require('../lib/config')
+const { writeConfigDir } = require('./helpers/config')
 const { parseArgs } = require('../lib/cli')
 
 function makeConfig () {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-console-'))
-  const file = path.join(dir, 'config.toml')
-  fs.writeFileSync(file, toml.stringify({
-    auth: { mode: 'offline', username: 'Tester' }
-  }))
-  const config = loadConfig(file)
+  writeConfigDir(dir, { auth: { mode: 'offline', username: 'Tester' } })
+  const config = loadConfig(dir)
   return { config, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) }
 }
 

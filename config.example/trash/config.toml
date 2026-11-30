@@ -1,0 +1,7 @@
+# 通用垃圾箱（对应旧版的 [features.trash]）
+# 点位放在同目录的 points/ 下，每个文件一个点位。
+# treeFarm 多余的树苗、farm 多余的种子、inventoryCleanup 清出来的物品都会存到这里。
+enabled = true
+
+# 允许打开的容器类型
+containerTypes = ["chest", "trapped_chest", "barrel", "hopper"]

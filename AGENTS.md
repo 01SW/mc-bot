@@ -36,8 +36,8 @@
 ## 项目速览
 
 - 项目：Minecraft 基地自动化机器人（Node.js + mineflayer）。入口 `index.js`，主循环在 `lib/app.js`，单次连接在 `lib/connection.js`。
-- 功能模块都在 `lib/features/`，由 `features.<模块名>.enabled` 启停；新增模块的步骤见 README「模块化架构」，配置默认值与校验由 `lib/features/index.js` 自动汇总。
+- 功能模块都在 `lib/features/`，由 `data/config/<模块名>/config.toml` 的 `enabled` 启停；新增模块的步骤见 README「模块化架构」，配置默认值与校验由 `lib/features/index.js` 自动汇总。
 - 验证命令：`node index.js --check`、`node index.js --list-features`（都不连接服务器）、`npm test`、`npm run check`。
-- 项目处于重新开发阶段：**不保留向后兼容**。旧配置字段（如 `afk.*`、`log.chat`）、旧路径（根目录 `config.json`、`logs/`）都不再支持，改动以当前代码与 README 为准。
-- 运行时数据统一放在 `data/`：`data/config.toml`（TOML 配置，支持 `#` 中文注释）、`data/session.json`（令牌）、`data/logs/`（日志）、`data/instance.lock`；整个 `data/` 已被 gitignore，不提交。仓库只跟踪不含凭据的 `config.example.toml`，不得把真实账号密码写入可提交文件。
-- 配置格式为 TOML（使用 `@iarna/toml` 解析），新增配置项时同步更新 `config.example.toml` 中的注释说明。
+- 项目处于重新开发阶段：**不保留向后兼容**。旧配置字段（如 `afk.*`、`log.chat`）、旧路径（根目录 `config.json`、`logs/`、单文件 `data/config.toml`）都不再支持，改动以当前代码与 README 为准。
+- 运行时数据统一放在 `data/`：`data/config/`（配置目录：基础参数在 `data/config/config.toml`，每个模块在自己的文件夹里，支持多点位的模块按“每个点位一个文件”拆到子目录）、`data/session.json`（令牌）、`data/logs/`（日志）、`data/instance.lock`；整个 `data/` 已被 gitignore，不提交。仓库只跟踪不含凭据的 `config.example/` 模板目录，不得把真实账号密码写入可提交文件。
+- 配置格式为 TOML（使用 `@iarna/toml` 解析），新增配置项时同步更新 `config.example/<模块名>/config.toml` 中的注释说明；新增点位类型要在模块里声明 `collections`。

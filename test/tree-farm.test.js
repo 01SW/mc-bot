@@ -5,11 +5,11 @@ const assert = require('node:assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const toml = require('@iarna/toml')
 const { Vec3 } = require('vec3')
 
 const treeFarm = require('../lib/features/tree-farm')
 const { loadConfig } = require('../lib/config')
+const { writeConfigDir } = require('./helpers/config')
 
 const {
   isLogItem,
@@ -69,7 +69,6 @@ function treeBlocks ({ leaves = true, logs = [[0, 65, 0], [0, 66, 0], [0, 67, 0]
 
 function loadTreeFarmConfig (treeFarmOverrides) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-tree-'))
-  const file = path.join(dir, 'config.toml')
   const raw = {
     server: { host: '127.0.0.1', port: 25565, version: '1.21.4' },
     auth: { mode: 'offline', username: 'TreeBot' },
@@ -84,9 +83,9 @@ function loadTreeFarmConfig (treeFarmOverrides) {
       }
     }
   }
-  fs.writeFileSync(file, toml.stringify(raw))
+  writeConfigDir(dir, raw)
   try {
-    return loadConfig(file)
+    return loadConfig(dir)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -149,11 +148,11 @@ test('treeFarm：saplingPoints 支持 stand 并校验坐标', () => {
   })
   assert.throws(
     () => loadTreeFarmConfig({ saplingPoints: [{ x: 0, y: 400, z: 0 }] }),
-    /saplingPoints\[0\]\.y/
+    /treeFarm\/sapling-points\/point-1\.toml 的 y/
   )
   assert.throws(
     () => loadTreeFarmConfig({ saplingPoints: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] }),
-    /saplingPoints\[0\]\.stand\.y/
+    /treeFarm\/sapling-points\/point-1\.toml 的 stand\.y/
   )
   assert.throws(() => loadTreeFarmConfig({ saplingPoints: 'bad' }), /saplingPoints/)
 })

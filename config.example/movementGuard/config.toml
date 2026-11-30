@@ -1,0 +1,4 @@
+# 移动包兼容修复（对应旧版的 [features.movementGuard]）
+enabled = true
+# auto（默认，补发 tick_end）| tick-end（同上）| block（完全屏蔽移动包）
+mode = "auto"

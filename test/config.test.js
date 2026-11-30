@@ -7,7 +7,7 @@ const os = require('os')
 const path = require('path')
 
 const toml = require('@iarna/toml')
-const { loadConfig, mergeDefaults, DEFAULTS, resolveConfigPath } = require('../lib/config')
+const { loadConfig, mergeDefaults, DEFAULTS, resolveConfigDir } = require('../lib/config')
 const {
   listFeatures,
   getFeature,
@@ -16,6 +16,7 @@ const {
 } = require('../lib/features')
 const { classifyKickReason } = require('../lib/kick')
 const { supportedAuthModes } = require('../lib/auth')
+const { writeConfigDir } = require('./helpers/config')
 
 function baseConfig (overrides = {}) {
   const base = {
@@ -29,13 +30,22 @@ function baseConfig (overrides = {}) {
   return mergeDefaults(overrides, base)
 }
 
-/** 写临时配置并加载，返回解析后的配置对象。 */
+/** 构造临时配置目录并加载，返回解析后的配置对象。 */
 function loadWith (overrides) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-cfg-'))
-  const file = path.join(dir, 'config.toml')
-  fs.writeFileSync(file, toml.stringify(baseConfig(overrides)))
+  writeConfigDir(dir, baseConfig(overrides))
   try {
-    return loadConfig(file)
+    return loadConfig(dir)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** 在临时目录里执行回调，结束后删除目录。 */
+function withTempDir (fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-cfg-'))
+  try {
+    return fn(dir)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -44,7 +54,8 @@ function loadWith (overrides) {
 test('默认配置包含全部功能模块，默认启用状态以模块自身 defaults 为准', () => {
   const config = loadWith({})
   assert.strictEqual(config.log.dir, 'data/logs', '日志默认应写入 data/logs')
-  assert.match(config.path, /config\.toml$/)
+  assert.strictEqual(config.files[0], 'config.toml')
+  assert.ok(path.basename(config.dir).startsWith('mc-bot-cfg-'))
   const names = listFeatures().map((feature) => feature.name)
   for (const feature of listFeatures()) {
     assert.ok(config.features[feature.name], `缺少默认配置 features.${feature.name}`)
@@ -68,7 +79,7 @@ test('关闭 autoEat 后不再校验它的参数（开启时才会校验）', ()
   )
 })
 
-test('autoEat 食物点位配置校验', () => {
+test('autoEat 食物点位配置校验（报错指向点位文件）', () => {
   const config = loadWith({
     features: {
       autoEat: {
@@ -80,6 +91,7 @@ test('autoEat 食物点位配置校验', () => {
   })
   assert.strictEqual(config.features.autoEat.minFoodCount, 10)
   assert.deepStrictEqual(config.features.autoEat.foodPoints[0].stand, { x: -121985, y: 64, z: 82387 })
+  assert.ok(config.files.includes('autoEat/food-points/point-1.toml'))
   assert.throws(
     () => loadWith({ features: { autoEat: { minFoodCount: 10, foodPoints: [] } } }),
     /foodPoints/
@@ -90,15 +102,15 @@ test('autoEat 食物点位配置校验', () => {
   )
   assert.throws(
     () => loadWith({ features: { autoEat: { minFoodCount: 10, foodPoints: [{ x: 0, y: 400, z: 0 }] } } }),
-    /foodPoints\[0\]\.y/
+    /autoEat\/food-points\/point-1\.toml 的 y/
   )
   assert.throws(
     () => loadWith({ features: { autoEat: { minFoodCount: 10, foodPoints: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] } } }),
-    /foodPoints\[0\]\.stand\.y/
+    /autoEat\/food-points\/point-1\.toml 的 stand\.y/
   )
 })
 
-test('trash 通用垃圾箱配置校验', () => {
+test('trash 通用垃圾箱配置校验（报错指向点位文件）', () => {
   const config = loadWith({
     features: {
       trash: {
@@ -109,13 +121,14 @@ test('trash 通用垃圾箱配置校验', () => {
   })
   assert.strictEqual(config.features.trash.enabled, true)
   assert.deepStrictEqual(config.features.trash.points[0].stand, { x: -121985, y: 64, z: 82387 })
+  assert.ok(config.files.includes('trash/points/point-1.toml'))
   assert.throws(
     () => loadWith({ features: { trash: { enabled: true, points: [{ x: 0, y: 400, z: 0 }] } } }),
-    /points\[0\]\.y/
+    /trash\/points\/point-1\.toml 的 y/
   )
   assert.throws(
     () => loadWith({ features: { trash: { enabled: true, points: [{ x: 0, y: 64, z: 0, stand: { x: 0, y: 400, z: 0 } }] } } }),
-    /points\[0\]\.stand\.y/
+    /trash\/points\/point-1\.toml 的 stand\.y/
   )
   assert.throws(
     () => loadWith({ features: { trash: { enabled: true, containerTypes: ['furnace'] } } }),
@@ -137,6 +150,11 @@ test('功能模块参数非法时给出带模块名的错误', () => {
 test('未知功能模块只产生告警，不影响启动', () => {
   const config = loadWith({ features: { futureThing: { enabled: true } } })
   assert.ok(config.warnings.some((warning) => warning.includes('futureThing')))
+})
+
+test('未知模块参数只产生告警', () => {
+  const config = loadWith({ features: { trash: { enabled: true, typoKey: 1 } } })
+  assert.ok(config.warnings.some((warning) => warning.includes('typoKey')))
 })
 
 test('未知登录方式在配置阶段就报错', () => {
@@ -253,24 +271,21 @@ test('DEFAULTS 中 features 的默认值来自模块自身', () => {
   }
 })
 
-
-test('默认配置路径固定为 data/config.toml，--config 可覆盖', () => {
+test('默认配置目录固定为 data/config，--config 可覆盖', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-root-'))
-  const dataConfig = path.join(root, 'data', 'config.toml')
+  const dataConfig = path.join(root, 'data', 'config')
 
-  assert.strictEqual(resolveConfigPath(undefined, root), dataConfig)
+  assert.strictEqual(resolveConfigDir(undefined, root), dataConfig)
 
-  const explicit = path.join(root, 'custom.json')
-  assert.strictEqual(resolveConfigPath(explicit, root), explicit)
+  const explicit = path.join(root, 'custom-config')
+  assert.strictEqual(resolveConfigDir(explicit, root), explicit)
 
   fs.rmSync(root, { recursive: true, force: true })
 })
 
-
 test('配置文件使用 TOML，支持中文注释；语法错误会带出文件路径', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-toml-'))
-  const goodFile = path.join(dir, 'config.toml')
-  fs.writeFileSync(goodFile, `# 这是中文注释
+  withTempDir((dir) => {
+    fs.writeFileSync(path.join(dir, 'config.toml'), `# 这是中文注释
 [server]
 host = "example.com"
 port = 25565
@@ -283,13 +298,98 @@ sessionServer = "http://127.0.0.1/session"
 username = "tester"   # 行尾中文注释
 password = "secret"
 `)
-  const config = loadConfig(goodFile)
-  assert.strictEqual(config.server.host, 'example.com')
-  assert.strictEqual(config.auth.username, 'tester')
+    const config = loadConfig(dir)
+    assert.strictEqual(config.server.host, 'example.com')
+    assert.strictEqual(config.auth.username, 'tester')
+  })
 
-  const badFile = path.join(dir, 'bad.toml')
-  fs.writeFileSync(badFile, 'host = "没有闭合的引号\n')
-  assert.throws(() => loadConfig(badFile), /解析配置文件失败.*bad\.toml/s)
+  withTempDir((dir) => {
+    fs.writeFileSync(path.join(dir, 'config.toml'), 'host = "没有闭合的引号\n')
+    assert.throws(() => loadConfig(dir), /解析配置文件失败.*config\.toml/s)
+  })
+})
 
-  fs.rmSync(dir, { recursive: true, force: true })
+test('--config 必须指向配置目录，指向单个文件会报错', () => {
+  withTempDir((dir) => {
+    fs.writeFileSync(path.join(dir, 'config.toml'), '')
+    assert.throws(() => loadConfig(path.join(dir, 'config.toml')), /不能指向单个文件/s)
+  })
+})
+
+test('模块 config.toml 里直接写点位会报错并指出点位目录', () => {
+  withTempDir((dir) => {
+    writeConfigDir(dir, baseConfig({}))
+    fs.mkdirSync(path.join(dir, 'farm'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'farm', 'config.toml'), toml.stringify({
+      enabled: true,
+      farms: [{ from: { x: 0, y: 64, z: 0 }, to: { x: 1, y: 64, z: 1 } }]
+    }))
+    assert.throws(() => loadConfig(dir), /farm\/config\.toml 不能直接写 farms.*farm\/farms\//s)
+  })
+})
+
+test('点位文件名会作为默认标签', () => {
+  withTempDir((dir) => {
+    writeConfigDir(dir, baseConfig({}))
+    const trees = path.join(dir, 'treeFarm', 'trees')
+    fs.mkdirSync(trees, { recursive: true })
+    fs.writeFileSync(path.join(trees, '东边第一棵.toml'), toml.stringify({ x: 100, y: 64, z: 100 }))
+    const config = loadConfig(dir)
+    assert.strictEqual(config.features.treeFarm.trees[0].label, '东边第一棵')
+    assert.ok(config.files.includes('treeFarm/trees/东边第一棵.toml'))
+    assert.ok(config.warnings.some((warning) => warning.includes('没有 treeFarm/config.toml')))
+  })
+})
+
+test('点位文件里写 [[表]] 会提示一个文件只放一个点位', () => {
+  withTempDir((dir) => {
+    writeConfigDir(dir, baseConfig({}))
+    const trees = path.join(dir, 'treeFarm', 'trees')
+    fs.mkdirSync(trees, { recursive: true })
+    fs.writeFileSync(path.join(trees, 'bad.toml'), toml.stringify({ trees: [{ x: 1, y: 64, z: 1 }] }))
+    assert.throws(() => loadConfig(dir), /一个文件就是一个点位/)
+  })
+})
+
+test('邮件告警拆到 alert/config.toml 与 alert/email.toml', () => {
+  const config = loadWith({
+    alert: {
+      enabled: true,
+      email: {
+        host: 'smtp.example.com',
+        user: 'bot@example.com',
+        password: 'secret',
+        to: 'admin@example.com'
+      }
+    }
+  })
+  assert.strictEqual(config.alert.enabled, true)
+  assert.strictEqual(config.alert.email.host, 'smtp.example.com')
+  assert.strictEqual(config.alert.email.from, 'bot@example.com')
+  assert.deepStrictEqual(config.alert.email.to, ['admin@example.com'])
+  assert.ok(config.files.includes('alert/config.toml'))
+  assert.ok(config.files.includes('alert/email.toml'))
+})
+
+test('alert/config.toml 里写 [email] 会报错并指向 alert/email.toml', () => {
+  withTempDir((dir) => {
+    writeConfigDir(dir, baseConfig({}))
+    fs.mkdirSync(path.join(dir, 'alert'), { recursive: true })
+    fs.writeFileSync(path.join(dir, 'alert', 'config.toml'), toml.stringify({
+      enabled: false,
+      email: { host: 'smtp.example.com' }
+    }))
+    assert.throws(() => loadConfig(dir), /alert\/email\.toml/)
+  })
+})
+
+test('基础 config.toml 里写 [features] 只告警不生效', () => {
+  withTempDir((dir) => {
+    writeConfigDir(dir, baseConfig({}))
+    const file = path.join(dir, 'config.toml')
+    fs.appendFileSync(file, '\n[features.farm]\nenabled = true\n')
+    const config = loadConfig(dir)
+    assert.strictEqual(config.features.farm.enabled, false)
+    assert.ok(config.warnings.some((warning) => warning.includes('[features]')))
+  })
 })

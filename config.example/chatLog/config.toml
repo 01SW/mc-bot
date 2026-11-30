@@ -1,0 +1,2 @@
+# 是否把聊天/系统消息写进日志（对应旧版的 [features.chatLog]）
+enabled = true

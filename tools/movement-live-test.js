@@ -3,7 +3,7 @@
 // 基础移动能力实测工具（不依赖 treeFarm）。
 //
 //   node tools/movement-live-test.js
-//   node tools/movement-live-test.js --config=data/offline-test-server/config.toml
+//   node tools/movement-live-test.js --config=data/config-offline-test
 //
 // 会真实登录服务器，向前走 4 格再停下；用于验证：
 //   * pathfinder 能否加载、物理是否生效；

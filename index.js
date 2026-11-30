@@ -52,7 +52,7 @@ async function main () {
       if (alerts.initError) {
         console.error(`[错误] 邮件告警初始化失败：${alerts.initError}`)
       } else {
-        console.error('[错误] 邮件告警未启用。请先在配置文件里设置 [alert] enabled = true，并填好 [alert.email]。')
+        console.error('[错误] 邮件告警未启用。请先在 alert/config.toml 里设置 enabled = true，并在 alert/email.toml 填好 SMTP。')
       }
       return 1
     }

@@ -1,0 +1,8 @@
+# 树苗补给点示例：复制/改名为 树苗箱.toml 才会生效（*.toml.example 不会被加载）。
+# 背包树苗低于 keepSaplings 时来这里取，取到 maxSaplings（或 keepSaplings）。
+# 容器可以是箱子/木桶/漏斗；高处可以配 stand 站位。
+x = 111
+y = 64
+z = 100
+
+# stand = { x = 110, y = 64, z = 100 }

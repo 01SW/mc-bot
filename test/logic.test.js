@@ -5,7 +5,6 @@ const assert = require('node:assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const toml = require('@iarna/toml')
 
 const { pickFoodItem, candidateFoods, eatOnce, createFoodMonitor, countFood, containerFoods, withdrawFood } = require('../lib/features/auto-eat')
 const { classifyKickReason } = require('../lib/kick')
@@ -14,18 +13,19 @@ const { describeReason, formatPosition } = require('../lib/util/format')
 const { maskToken, YggdrasilAuth, OfflineAuth, createAuthProvider } = require('../lib/auth')
 const { buildBotOptions } = require('../lib/connection')
 const { loadConfig, mergeDefaults } = require('../index')
+const { writeConfigDir } = require('./helpers/config')
 
-// 测试用配置：不依赖仓库里（被 gitignore 的）本地 config.json，也不含真实账号密码。
-const TEST_CONFIG_FILE = path.join(os.tmpdir(), `mc-bot-test-${process.pid}.json`)
-fs.writeFileSync(TEST_CONFIG_FILE, toml.stringify({
+// 测试用配置：不依赖仓库里（被 gitignore 的）本地配置，也不含真实账号密码。
+const TEST_CONFIG_DIR = path.join(os.tmpdir(), `mc-bot-test-${process.pid}`)
+writeConfigDir(TEST_CONFIG_DIR, {
   auth: {
     authServer: 'http://127.0.0.1/auth',
     sessionServer: 'http://127.0.0.1/session',
     username: 'test',
     password: 'test'
   }
-}))
-const testConfig = loadConfig(TEST_CONFIG_FILE)
+})
+const testConfig = loadConfig(TEST_CONFIG_DIR)
 const eatFeature = testConfig.features.autoEat
 const noopLogger = { info () {}, warn () {}, debug () {}, error () {} }
 
@@ -218,9 +218,9 @@ test('mergeDefaults 深层合并且不破坏数组', () => {
   assert.strictEqual(merged.log.file, 'custom.log')
 })
 
-test('本地 data/config.toml 存在时能通过校验', (t) => {
-  const localConfigPath = path.join(__dirname, '..', 'data', 'config.toml')
-  if (!fs.existsSync(localConfigPath)) return t.skip('没有本地 config.json')
+test('本地 data/config 存在时能通过校验', (t) => {
+  const localConfigPath = path.join(__dirname, '..', 'data', 'config', 'config.toml')
+  if (!fs.existsSync(localConfigPath)) return t.skip('没有本地 data/config/config.toml')
   const config = loadConfig()
   assert.ok(config.auth.username)
   assert.ok(config.features.autoEat.eatThreshold > 0)

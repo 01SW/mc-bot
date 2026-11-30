@@ -1,0 +1,2 @@
+# 自动重连（对应旧版的 [features.autoReconnect]）
+enabled = true                # 关闭后连接断开即退出

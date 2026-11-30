@@ -5,7 +5,6 @@ const assert = require('node:assert')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
-const toml = require('@iarna/toml')
 const { Vec3 } = require('vec3')
 
 const { InventoryWhitelist } = require('../lib/inventory-whitelist')
@@ -13,6 +12,7 @@ const cleanup = require('../lib/features/inventory-cleanup')
 const autoEat = require('../lib/features/auto-eat')
 const treeFarm = require('../lib/features/tree-farm')
 const { loadConfig } = require('../lib/config')
+const { writeConfigDir } = require('./helpers/config')
 const { getFeature, connectionFeatures } = require('../lib/features')
 
 const {
@@ -81,10 +81,9 @@ function baseConfig (overrides = {}) {
 
 function loadWith (overrides) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mc-bot-cleanup-'))
-  const file = path.join(dir, 'config.toml')
-  fs.writeFileSync(file, toml.stringify(baseConfig(overrides)))
+  writeConfigDir(dir, baseConfig(overrides))
   try {
-    return loadConfig(file)
+    return loadConfig(dir)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

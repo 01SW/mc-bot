@@ -55,15 +55,15 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 - **movementGuard**：补发 `tick_end`，兼容 26.3 服务端；必要时可切换为屏蔽移动包。
 - **idleWatchdog**：连接假死（长时间无数据包）时主动断开重连。
 - **deathRespawn**：意外死亡后自动重生。
-- **healthAlert**：生命值过低时写一条告警（配置 `[alert]` 后同时发邮件）。
+- **healthAlert**：生命值过低时写一条告警（配置 `alert/` 后同时发邮件）。
 - **chatLog**：把聊天/系统消息写进日志。
-- **邮件告警（可选，默认关闭）**：配置 `[alert]` 后，死亡、模块异常、进程异常、长时间离线/恢复会发邮件，详见下文「alert（邮件告警）」。
+- **邮件告警（可选，默认关闭）**：配置 `alert/` 后，死亡、模块异常、进程异常、长时间离线/恢复会发邮件，详见下文「alert（邮件告警）」。
 
 另外，**基础移动能力**随每个连接创建（pathfinder + 物理），但没有任务调用时不会移动；**treeFarm** / **farm** 默认关闭，需要配置树点/农田坐标后手动启用（见下文）；**inventoryCleanup** 也默认关闭，需要先配好垃圾箱点位（见下文）。
 
-每一项都可以在 `data/config.toml` 的 `features.<模块名>.enabled` 里关闭。**关闭的模块不会创建实例，也不再校验它的参数**。
+每一项都可以在 `data/config/<模块名>/config.toml` 的 `enabled` 里关闭。**关闭的模块不会创建实例，也不再校验它的参数**。
 
-连接成功时会打印一次位置/生命/饱食度摘要；之后不再周期性打印在线状态，需要时在交互控制台输入 `status` 查看。旧配置里的 `[features.heartbeat]` 已经移除，保留只会产生“未知功能模块”的告警，可以直接删掉。
+连接成功时会打印一次位置/生命/饱食度摘要；之后不再周期性打印在线状态，需要时在交互控制台输入 `status` 查看。旧的 `heartbeat` 模块已经移除；旧版配置里的 `[features.heartbeat]` 也不再支持，可以直接删掉。
 
 ## 模块化架构
 
@@ -110,17 +110,17 @@ control.tasks             // 连接级 TaskLock（任务互斥）
 | --- | --- | --- | --- | --- |
 | `movementGuard` | connection | 启用 | `mode: "auto" \| "tick-end" \| "block"` | 移动包兼容修复 |
 | `idleWatchdog` | connection | 启用 | `intervalMs` | 假死检测，超时阈值见 `reconnect.idleWatchdogMs` |
-| `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist`、`minFoodCount`、`restockFoodCount`、`foodPoints` | 自动进食 / 食物补货 |
+| `autoEat` | connection | 启用 | `eatThreshold`、`checkIntervalMs`、`eatTimeoutMs`、`foodPriority`、`foodDenylist`、`minFoodCount`、`restockFoodCount`，点位在 `food-points/` | 自动进食 / 食物补货 |
 | `deathRespawn` | connection | 启用 | `delayMs` | 死亡自动重生 |
-| `treeFarm` | connection | **关闭** | `trees`、`chests`、`saplingPoints`、`intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等 | 自动砍树/补种/捡掉落/存箱（需要坐标） |
-| `farm` | connection | **关闭** | `farms`、`chests`、`crops`、`keepSeedStacks`、`fillEmpty`、`avoidCrops`、`dryRun` 等 | 自动收获/补种/存箱/丢多余种子（需要坐标） |
-| `trash` | connection | 启用 | `points`、`containerTypes` | 通用垃圾箱，供 treeFarm、farm、inventoryCleanup 存放多余物品 |
+| `treeFarm` | connection | **关闭** | `intervalMs`、`keepSaplings`、`useTool`、`dryRun` 等，点位在 `trees/`、`chests/`、`sapling-points/` | 自动砍树/补种/捡掉落/存箱（需要坐标） |
+| `farm` | connection | **关闭** | `keepSeedStacks`、`fillEmpty`、`avoidCrops`、`dryRun` 等，点位在 `farms/`、`chests/`、作物表在 `crops/` | 自动收获/补种/存箱/丢多余种子（需要坐标） |
+| `trash` | connection | 启用 | `containerTypes`，点位在 `points/` | 通用垃圾箱，供 treeFarm、farm、inventoryCleanup 存放多余物品 |
 | `inventoryCleanup` | connection | **关闭** | `intervalMs`、`alwaysKeep`、`keepTools`、`dryRun` | 背包白名单清理：非白名单物品定期存入 trash 点位 |
 | `healthAlert` | connection | 启用 | `threshold` | 低血量告警（日志 + 邮件） |
 | `chatLog` | connection | 启用 | — | 聊天/系统消息记录 |
 | `autoReconnect` | session | 启用 | —（退避参数在 `reconnect.*`） | 自动重连策略 |
 
-> 邮件告警是独立于功能模块的通知通道，配置在 `[alert]`，不受 `features.*` 开关影响；默认关闭，需要填写 SMTP 后手动开启。
+> 邮件告警是独立于功能模块的通知通道，配置在 `alert/` 目录，不受功能模块开关影响；默认关闭，需要填写 SMTP 后手动开启。
 
 查看当前配置下的模块状态：
 
@@ -135,7 +135,7 @@ node index.js --check          # 校验配置 + 列出模块，不连接
 
 ```js
 module.exports = {
-  name: 'myFeature',            // 模块名，也是 features.myFeature 的配置键
+  name: 'myFeature',            // 模块名，也是配置目录里的文件夹名
   scope: 'connection',          // 或 'session'
   description: '一句话说明',
   defaults: { enabled: true },  // 自动并入默认配置
@@ -147,19 +147,19 @@ module.exports = {
 ```
 
 2. 在 `lib/features/index.js` 的 `FEATURES` 数组里注册。
-3. 如需配置模板，在 `config.example.toml` 的 `features` 里加一行（可选，默认值会自动补齐）。
+3. 如需配置模板，在 `config.example/<模块名>/` 下放 `config.toml`（点位多的模块再声明 `collections` 并把点位拆成每个点位一个文件）。
 4. 跑 `node index.js --check` 与 `npm test`。
 
-配置默认值、参数校验、启停逻辑都由注册表自动汇总，不需要改 `lib/config.js` 或主循环；除非新模块需要新的“会话级策略”。
+配置默认值、参数校验、启停逻辑都由注册表自动汇总，不需要改 `lib/config.js` 或主循环；模块目录、点位目录也自动按注册表生成。
 
 ## 目录结构
 
 ```
-config.example.toml  配置模板（不含账号密码，可安全提交；复制到 data/config.toml 使用）
+config.example/      配置模板目录（不含账号密码，可安全提交；整体复制到 data/config 使用）
 index.js             入口：参数解析 → 配置加载 → 自检 / 启动主循环
 lib/
   app.js             主循环：认证 → 连接 → 结果分类 → 重连决策（只做编排）
-  config.js          默认值合并、校验、配置路径解析
+  config.js          配置目录解析、分文件加载、默认值合并与校验
   cli.js             参数解析、--help / --check / --list-features
   connection.js      单次连接生命周期 + 功能模块的创建/驱动/销毁
   console.js         交互式终端：日志 + 固定输入行、历史、Tab 补全
@@ -199,7 +199,11 @@ tools/movement-live-test.js 真实移动自检（走 4 格，验证 pathfinder/�
 run.sh / start.sh / stop.sh  前台 / 后台启停脚本
 
 data/                运行时数据目录（整个目录被 gitignore，不提交）
-  config.toml        实际使用的配置（TOML，含账号密码，0600 权限）
+  config/            实际使用的配置目录（TOML，含账号密码；整体被 gitignore）
+    config.toml      基础参数（server / auth / reconnect / log）
+    alert/           邮件告警（config.toml + email.toml）
+    <模块名>/config.toml      模块开关与参数
+    <模块名>/<点位目录>/*.toml 每个文件一个点位
   session.json       令牌缓存（外置登录自动生成，0600 权限）
   msa-cache/         微软登录令牌缓存（自动生成，目录 0700 / 文件 0600）
   instance.lock      单实例锁（自动生成）
@@ -209,14 +213,14 @@ data/                运行时数据目录（整个目录被 gitignore，不提�
   logs/console.log   后台模式的控制台输出
 ```
 
-`data/` 里全是运行时数据，**不在 Git 里记录**：仓库只跟踪 `config.example.toml` 模板。
+`data/` 里全是运行时数据，**不在 Git 里记录**：仓库只跟踪不含凭据的 `config.example/` 模板目录。
 
 ## 快速开始
 
 ```bash
 cd /home/ws01/source/ws01.ltd/mc-bot
 
-mkdir -p data && cp config.example.toml data/config.toml   # 首次：填写账号/密码（已有 data/config.toml 可跳过）
+mkdir -p data && cp -r config.example data/config   # 首次：填写账号/密码（已有 data/config 可跳过）
 node index.js --check                # 校验配置并查看模块状态（不连接）
 
 npm install              # 已安装可跳过
@@ -274,11 +278,51 @@ mc-bot> say hello
 
 设置 `NO_COLOR=1` 可以关闭控制台颜色。控制台只负责显示和命令输入，登录、连接、自动重连仍由原来的主循环处理。
 
-## 配置说明（data/config.toml）
+## 配置说明（data/config/）
 
-配置格式为 **TOML**（支持 `#` 中文注释），固定从 `data/config.toml` 读取（可用 `--config=路径` 覆盖其他位置）；首次从 `config.example.toml` 复制。带完整注释的字段说明见模板本身。
+配置是一个**目录**，不是单个大文件：基础参数在 `data/config/config.toml`，每个功能模块在 `data/config/<模块名>/` 下有自己独立的文件夹；支持任意多点位的模块再把点位拆成“每个点位一个文件”，文件名就是标签，增删点位就是增删文件。
 
-### server
+配置格式为 **TOML**（支持 `#` 中文注释）。默认读取 `data/config/`（可用 `--config=目录` 覆盖其他位置），首次从 `config.example/` 整体复制。带完整注释的字段说明见模板本身。
+
+```
+data/config/
+  config.toml                  # 基础：server / auth / reconnect / log
+  alert/
+    config.toml                # 告警策略
+    email.toml                 # SMTP 账号
+  autoEat/
+    config.toml                # 模块开关 + 参数
+    food-points/               # 食物点位：每个 .toml 一个点位
+      1号食物箱.toml
+  treeFarm/
+    config.toml
+    trees/                     # 树点
+    chests/                    # 原木容器
+    sapling-points/            # 树苗补给容器
+  farm/
+    config.toml
+    crops/                     # 作物表（有文件就整体替换默认五种）
+    farms/                     # 农田
+    chests/                    # 收获容器
+  trash/
+    config.toml
+    points/                    # 垃圾箱点位
+  inventoryCleanup/config.toml
+  healthAlert/config.toml
+  chatLog/config.toml
+  autoReconnect/config.toml
+  ...                          # 其余模块同理
+```
+
+规则：
+
+- `config.toml` 只放基础参数；`[features.*]` / `[alert]` 已不再支持（写了会告警并忽略）。
+- 模块目录可以不存在，缺失时全部使用模块默认值；`<模块>/config.toml` 只放 `enabled` 和参数，**点位不能写在这里**（会直接报错并提示该放到哪个目录）。
+- 只往点位目录放了文件、却没写 `<模块>/config.toml` 时，模块会保持默认值（`farm` / `treeFarm` 默认关闭），`--check` 会给出告警提示。
+- 点位目录里每个 `*.toml` 就是一个点位，文件名（去掉 `.toml`）自动成为标签（`farm` 的农田名、`treeFarm` 的树点标签）；`*.toml.example` 不会被加载。
+- 校验报错会直接指出文件，例如 `farm/farms/西边小麦田.toml 的 from.x 必须是 ...`，不会再让你去大文件里数数组下标。
+
+### config.toml：server
 
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
@@ -295,45 +339,53 @@ mc-bot> say hello
 | `auth.username` | 外置登录账号；离线模式是游戏内用户名；微软模式是账号邮箱或唯一缓存标识 | 模板留空，需自行填写 |
 | `auth.password` | 外置登录密码；离线 / 微软模式可留空 | 模板留空，需自行填写 |
 
-### features
+### 模块配置：<模块名>/config.toml
 
-`features` 下每个表是模块名，`enabled` 为总开关，其余字段是该模块参数：
+每个模块在自己的目录里配置，`enabled` 是总开关，其余字段是该模块参数；不创建模块目录时全部使用默认值。
 
 ```toml
-[features.movementGuard]
-enabled = true
-mode = "auto"
-
-[features.idleWatchdog]
-enabled = true
-intervalMs = 10000
-
-[features.autoEat]
+# autoEat/config.toml
 enabled = true
 eatThreshold = 16
 checkIntervalMs = 30000
 eatTimeoutMs = 12000
 minFoodCount = 10          # 背包食物不足时去食物点位补货；0=关闭
 restockFoodCount = 64
+```
 
-[[features.autoEat.foodPoints]]
+支持任意多点位的模块（`autoEat` / `trash` / `treeFarm` / `farm`）把点位拆成每个点位一个文件：
+
+```toml
+# autoEat/food-points/1号食物箱.toml
 x = 110
 y = 64
 z = 100
 # stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时的站位
+```
 
-[features.deathRespawn]
+其余简单模块同理，例如：
+
+```toml
+# movementGuard/config.toml
+enabled = true
+mode = "auto"              # auto / tick-end / block
+
+# idleWatchdog/config.toml
+enabled = true
+intervalMs = 10000
+
+# deathRespawn/config.toml
 enabled = true
 delayMs = 1500
 
-[features.healthAlert]
+# healthAlert/config.toml
 enabled = true
 threshold = 10
 
-[features.chatLog]
+# chatLog/config.toml
 enabled = true
 
-[features.autoReconnect]
+# autoReconnect/config.toml
 enabled = true
 ```
 
@@ -346,7 +398,7 @@ enabled = true
 | `autoEat.foodDenylist` | 可选：禁止自动食用的物品 | 内置黑名单，见下 |
 | `autoEat.minFoodCount` | 背包安全食物总数低于该值时去食物点位补货；`0` 关闭 | `0` |
 | `autoEat.restockFoodCount` | 补货目标数量（取到该数量或食物点拿空） | `64` |
-| `autoEat.foodPoints` | 食物点位（箱子/木桶/漏斗），可多个；支持 `stand` 站位 | 空 |
+| `autoEat/food-points/*.toml` | 食物点位（箱子/木桶/漏斗），一个文件一个；支持 `stand` 站位 | 空 |
 | `movementGuard.mode` | `auto` / `tick-end` / `block` | `auto` |
 | `idleWatchdog.intervalMs` | 假死检测间隔 | `10000` |
 | `deathRespawn.delayMs` | 死亡后等待多久重生 | `1500` |
@@ -356,10 +408,10 @@ enabled = true
 
 ### treeFarm（默认关闭）
 
-自动砍树模块需要配置坐标，默认不启用。**树点填“泥土那一格”**（不是树苗/原木那一格），箱子填方块坐标；一个树点对应一个 1x1 树干。完整注释见 `config.example.toml`。
+自动砍树模块需要配置坐标，默认不启用。**树点填“泥土那一格”**（不是树苗/原木那一格），箱子填方块坐标；一个树点对应一个 1x1 树干。点位都在 `treeFarm/` 下按目录分文件，完整注释见 `config.example/treeFarm/`。
 
 ```toml
-[features.treeFarm]
+# treeFarm/config.toml
 enabled = true
 intervalMs = 300000
 treeTypes = ["oak", "birch", "spruce"]
@@ -368,21 +420,27 @@ keepSaplings = 4
 maxSaplings = 16
 requireLeaves = true
 dryRun = false
+```
 
-[[features.treeFarm.trees]]   # 泥土那一格
+```toml
+# treeFarm/trees/东边第一棵.toml   ← 泥土那一格；文件名就是标签
 x = 100
 y = 64
 z = 100
-sapling = "oak_sapling"       # 可选；显式指定后不会换成其他树种
+# sapling = "oak_sapling"       # 可选；显式指定后不会换成其他树种
 # stand = { x = 101, y = 66, z = 100 }  # 可选：高台/阶梯上的站位，用于砍高树
+```
 
-[[features.treeFarm.chests]]
+```toml
+# treeFarm/chests/1号箱.toml
 x = 110
 y = 64
 z = 100
 # stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时，先走到这个站位再开
+```
 
-[[features.treeFarm.saplingPoints]]
+```toml
+# treeFarm/sapling-points/树苗箱.toml
 x = 111
 y = 64
 z = 100
@@ -391,14 +449,14 @@ z = 100
 
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
-| `trees` / `chests` | 树点（泥土格）和容器坐标（箱子/木桶/漏斗），可多个 | 空，启用时必须配置 |
+| `trees/` / `chests/` | 树点（泥土格）和容器坐标（箱子/木桶/漏斗），每个文件一个，可任意多 | 空，启用时必须配置 |
 | `intervalMs` | 每轮间隔，上一轮结束后再计时，不会重叠 | `300000` |
 | `maxCycleMs` | 单轮最长执行时间，超时留给下一轮 | `600000` |
 | `treeTypes` | 目标树种：oak/birch/spruce/jungle/acacia/cherry/pale_oak | `oak, birch, spruce` |
 | `useTool` | `never` 空手；`auto` 使用剩余耐久 > `minToolDurability` 的斧子 | `never` |
-| `keepSaplings` | 至少保留的树苗数；低于该值会去 `saplingPoints` 补货，小于树点数量时自动抬高到树点数量 | `0` |
+| `keepSaplings` | 至少保留的树苗数；低于该值会去 `sapling-points/` 补货，小于树点数量时自动抬高到树点数量 | `0` |
 | `maxSaplings` | 背包树苗上限；补货目标数量；`0` = 不限制 | `0` |
-| `saplingPoints` | 树苗补给容器（箱子/木桶/漏斗），可多个；支持 `stand` | 空 |
+| `sapling-points/` | 树苗补给容器（箱子/木桶/漏斗），每个文件一个；支持 `stand` | 空 |
 | `requireLeaves` | 必须附近有树叶才认作树，降低误砍建筑风险 | `true` |
 | `maxLogsPerTree` / `maxTreeHeight` | 单棵树原木数、高度上限 | `64` / `24` |
 | `structureGuardRadius` | 树点旁几格内出现其他目标树种原木时保守跳过；`0` 关闭 | `1` |
@@ -425,8 +483,8 @@ z = 100
 - 如果机器人为了靠近原木走到树叶上，移动失败时会尝试向下清理脚底树叶回到地面，然后重试寻路/存箱。
 - 已确认是树的点位，树叶消失但仍有竖直原木时按“残树”继续砍/回收，不会锁 30 分钟；`no-leaves` 且没有原木的点冷却 2 分钟，其他不可达/布局不支持的点冷却 5 分钟。
 - 双箱会自动去重；优先最近且还有空间的箱子；所有箱子满时告警，原木留在背包，下一轮再试。
-- 背包树苗低于 `keepSaplings` 且还有树要砍/点要补时，会先去 `saplingPoints` 取树苗（取到 `maxSaplings` 或 `keepSaplings`）；树苗点位也空时，本轮不再砍伐，避免把树砍空。
-- 多余树苗不会直接 `toss` 到脚下（会被立刻捡回来）：每轮结束时先把超过 `maxSaplings` 的部分存回 `saplingPoints`；如果树苗箱也满了，再存进 `features.trash.points` 通用垃圾箱；都满时告警，避免占满背包导致木头吸不进去。
+- 背包树苗低于 `keepSaplings` 且还有树要砍/点要补时，会先去 `sapling-points/` 取树苗（取到 `maxSaplings` 或 `keepSaplings`）；树苗点位也空时，本轮不再砍伐，避免把树砍空。
+- 多余树苗不会直接 `toss` 到脚下（会被立刻捡回来）：每轮结束时先把超过 `maxSaplings` 的部分存回 `sapling-points/`；如果树苗箱也满了，再存进 `trash/points/` 通用垃圾箱；都满时告警，避免占满背包导致木头吸不进去。
 - 任务锁：挖掘、放置、开箱期间会持有 `control.tasks`；`autoEat` 拿不到锁会跳过本轮，避免关掉箱子窗口或打断挖掘。存箱时锁只覆盖“开箱 → 存入 → 关箱”，走到容器站位的寻路阶段不持锁（否则 `inventoryCleanup` 走去几十格外的垃圾箱时会把锁占满 15~30 秒，导致本轮存箱失败）。
 - 存箱容错：多个容器共用同一个 `stand` 时，走到站位失败后不会对同站位的下一个容器再等一次超时；已经在服务端交互距离内则不再寻路；寻路超时会等 1.2 秒重试一次（这类超时大多是瞬时卡住）。错误日志会写明失败原因（前往容器超时 / 角色被占用 / 打开失败 / 容器已满），只有真的满箱才提示清理容器。
 
@@ -435,43 +493,47 @@ z = 100
 种植模块同样需要坐标，默认不启用。**一块农田 = 一个长方体区域**，机器人只处理区域内的作物。区域框的是**作物所在的那一层**，不是耕地那一层：耕地在 `y=63`、作物长在 `y=64`，就填 `y = 64`。
 
 ```toml
-[features.farm]
+# farm/config.toml
 enabled = true
 intervalMs = 300000
 keepSeedStacks = 1           # 每种种子至少留一组（64 个），超出部分按下面规则存箱/丢弃
 fillEmpty = true
 avoidCrops = true
 dryRun = false
+```
 
-# 作物表：不写就用默认的原版五种（小麦/胡萝卜/马铃薯/甜菜根/地狱疣）。
-# 想增删作物时把整块复制到 data/config.toml 再改；一旦写了就会整体替换默认表。
-# [[features.farm.crops]]
-# name = "tomato"            # 唯一标识，farms[].crop 引用它
-# block = "tomato_crop"      # 田里的作物方块
-# seed = "tomato_seeds"      # 补种用的物品
-# products = ["tomato"]      # 收获物（存箱）
-# matureAge = 5              # 成熟所需的 age 值
-# soil = "farmland"          # 必须长在什么方块上
-# ageProperty = "age"        # 可选：成熟度方块属性名（默认 "age"）
-
-[[features.farm.farms]]
-name = "西边小麦田"          # 可选，日志里用
+```toml
+# farm/farms/西边小麦田.toml   ← 文件名就是日志里的田名
 crop = "wheat"               # 可选：空地用它补种；不填则空地保持原样
 from = { x = 100, y = 64, z = 100 }
 to = { x = 108, y = 64, z = 108 }
+```
 
-[[features.farm.chests]]
+```toml
+# farm/chests/收获箱.toml
 x = 110
 y = 64
 z = 100
 # stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时，先走到这个站位再开
 ```
 
+```toml
+# farm/crops/tomato.toml
+# 作物表：crops/ 为空时用默认的原版五种（小麦/胡萝卜/马铃薯/甜菜根/地狱疣）。
+# 一旦 crops/ 里出现 .toml 就会整体替换默认表，所以增删作物时要把想保留的也各写一个文件。
+block = "tomato_crop"        # 田里的作物方块
+seed = "tomato_seeds"        # 补种用的物品
+products = ["tomato"]        # 收获物（存箱）
+matureAge = 5                # 成熟所需的 age 值
+soil = "farmland"            # 必须长在什么方块上
+# ageProperty = "age"        # 可选：成熟度方块属性名（默认 "age"）
+```
+
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
-| `farms` | 农田区域，可多个；每块田 `from`/`to` 是作物层的两个对角（顺序无所谓），可选 `name`、`crop`（必须是 `crops` 里的 `name`） | 空，启用时必须配置 |
-| `chests` | 收获物存放容器（箱子/木桶/漏斗），可多个；支持 `stand` | 空，启用时必须配置 |
-| `crops` | 作物表，决定收获/补种哪些作物。默认原版五种（小麦/胡萝卜/马铃薯/甜菜根/地狱疣）；整表替换即可增删作物 | 五种原版作物 |
+| `farms/` | 农田区域，每个文件一块；`from`/`to` 是作物层的两个对角（顺序无所谓），可选 `crop`（必须是 `crops/` 里的作物名，文件名即田名） | 空，启用时必须配置 |
+| `chests/` | 收获物存放容器（箱子/木桶/漏斗），每个文件一个；支持 `stand` | 空，启用时必须配置 |
+| `crops/` | 作物表，决定收获/补种哪些作物。每个文件一种，文件名即 `name`；目录为空时用默认原版五种（小麦/胡萝卜/马铃薯/甜菜根/地狱疣） | 五种原版作物 |
 | `keepSeedStacks` | 每种种子在背包里至少留几组（1 组 = 64 个）；`0` = 不留 | `1` |
 | `fillEmpty` | 是否给空地补种（用该农田的 `crop`） | `true` |
 | `avoidCrops` | 寻路把作物方块当障碍，避免经过时撞碎作物（耕地是“脚下格”，pathfinder 不看 `blocksToAvoid`，靠田埂走道解决） | `true` |
@@ -497,13 +559,13 @@ z = 100
   - 田里种的就是 `crop` → 用 `crop` 补种；
   - 田里这次一格作物都没看到、但**上一次看到的是别的作物** → 也不改种（比如整块胡萝卜田被收空后，不会下一轮按 `wheat` 整片改种）；
   - 田里从来没有见过作物、区块也加载全了、没有别的方块占着 → 按 `crop` 补种（新开垦的田）；
-  - 田里其他位置种的是**别的作物**，和 `crop` 不一致 → 不擅自改种，保持空地原样并推送一条告警（`logger.error`，配置 `[alert]` 后会发邮件），日志里会写明田里实际种的是什么；
+  - 田里其他位置种的是**别的作物**，和 `crop` 不一致 → 不擅自改种，保持空地原样并推送一条告警（`logger.error`，配置 `alert/` 后会发邮件），日志里会写明田里实际种的是什么；
   - 田里看不到作物表里的作物，但有**被其他方块占着的格子**（石头/火把/没配置的作物等；水沟不算）→ 同样不补种，告警里会列出占用方块名和坐标，方便判断是装饰物还是 y 填错层；
   - 本轮区块没加载全、又没看到作物 → 不补种（没看到不等于真的空），告警提示等下一轮；
   - 没配 `crop` → 空地不补种，只在日志里提示。
 - **种子保留与分流（每种种子留一组）**：
   - 每种种子在背包里固定留 `keepSeedStacks` 组（默认 1 组 = 64 个），不管田里此刻种没种这种作物；这样偶发一次没捡到种子也不会空出地块；
-  - 种子≠收获物（小麦、甜菜根等）：超出一组的种子丢进 `features.trash.points` 的垃圾箱（不会 `toss` 到脚下，免得立刻被捡回来）。**没配垃圾箱时会改存收获箱并告警**——否则这些种子既不会被丢、又被白名单保护着不被背包清理清掉，最终会占满背包让模块停摆；
+  - 种子≠收获物（小麦、甜菜根等）：超出一组的种子丢进 `trash/points/` 的垃圾箱（不会 `toss` 到脚下，免得立刻被捡回来）。**没配垃圾箱时会改存收获箱并告警**——否则这些种子既不会被丢、又被白名单保护着不被背包清理清掉，最终会占满背包让模块停摆；
   - 本轮因为超时/够不到/等锁而没补上的格子，会按格数多留一些种子（最多再多一组），避免下一轮要用的种子被提前倒掉；
   - 种子=收获物（胡萝卜、马铃薯、地狱疣等）：超出一组的数量作为收获物存进 `chests`；
   - 马铃薯额外掉的有毒马铃薯算收获物，全部存箱；
@@ -524,7 +586,7 @@ z = 100
   - 服务端没确认收获/补种（领地保护、反作弊、严重卡顿）会给该格 2 分钟冷却，不会每轮为同一格等满超时；
   - 背包空位不足 2 格时提前停止本轮收获（继续收只会让掉落物吸不进来），本轮结束前会先存箱；
   - 收获/补种/开箱/捡掉落都会检查“本轮是否已中止”（死亡、超时、连接结束），中止的周期日志会标 `[中止]` 而不是“完成”。
-- **注意 `autoEat` 会吃胡萝卜/马铃薯**：它们是 edible 食物，饥饿时可能被自动吃掉，导致“补种时种子不够”。用种植模块时建议在 `[features.autoEat]` 里加 `foodDenylist = ["carrot", "potato"]`，或者保证背包里有更好的食物。
+- **注意 `autoEat` 会吃胡萝卜/马铃薯**：它们是 edible 食物，饥饿时可能被自动吃掉，导致“补种时种子不够”。用种植模块时建议在 `autoEat/config.toml` 里加 `foodDenylist = ["carrot", "potato"]`，或者保证背包里有更好的食物。
 - 补种失败且背包没有对应种子时按 `error` 记录（默认会触发邮件告警），提示收获物/掉落物可能没捡到；有种子但聊天/服务器没确认时只记 `warn`。
 - 存箱复用 `trash` 的容器工具：就近优先、容器满时物品留在背包并在下一轮重试，锁只覆盖“开箱 → 存入 → 关箱”。
 - 任务锁：收获/放置/开箱期间持有 `control.tasks`，`autoEat` 拿不到锁会跳过本轮，不会出现“进食切手持物打断收获”或“开箱时被自动进食关窗口”。
@@ -545,10 +607,13 @@ z = 100
 所有模块都可以复用的垃圾箱点位。`treeFarm` 的树苗箱满了以后，会把多余树苗存到这里；`farm` 的小麦种子/甜菜种子超过补种数量后也会丢到这里；`inventoryCleanup` 会把背包里非白名单的物品存到这里。
 
 ```toml
-[features.trash]
+# trash/config.toml
 enabled = true
+containerTypes = ["chest", "trapped_chest", "barrel", "hopper"]
+```
 
-[[features.trash.points]]
+```toml
+# trash/points/垃圾箱.toml   ← 一个文件一个点位，文件名就是标签
 x = 110
 y = 64
 z = 100
@@ -557,12 +622,12 @@ z = 100
 
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
-| `trash.points` | 垃圾箱容器点位（箱子/木桶/漏斗），可多个；支持 `stand` | 空 |
-| `trash.containerTypes` | 允许存放的容器类型 | chest/trapped_chest/barrel/hopper |
+| `points/` | 垃圾箱容器点位（箱子/木桶/漏斗），每个文件一个，可任意多；支持 `stand` | 空 |
+| `containerTypes` | 允许存放的容器类型 | chest/trapped_chest/barrel/hopper |
 
 ### inventoryCleanup（背包白名单清理，默认关闭）
 
-生产模块只清理自己关心的物品，时间一长背包里会积压木棍、泥土之类的杂物，最后连木头都存不进去。`inventoryCleanup` 负责统一兜底：**定期扫描背包，只保留白名单里的物品，其他物品存进 `features.trash` 的点位**（不会直接丢在地上）。
+生产模块只清理自己关心的物品，时间一长背包里会积压木棍、泥土之类的杂物，最后连木头都存不进去。`inventoryCleanup` 负责统一兜底：**定期扫描背包，只保留白名单里的物品，其他物品存进 `trash/points/` 的点位**（不会直接丢在地上）。
 
 白名单由**已启用的其他模块**在连接建立时自动注册，模块关闭就不再提供：
 
@@ -578,7 +643,7 @@ z = 100
 `farm` 的注册范围是**作物表里每一项的 `seed` 和全部 `products`**，不区分能不能吃。这点很重要：`wheat`、`nether_wart`、`beetroot` 这类收获物不是可食用食物，`autoEat` 不会把它们加进白名单，只能靠 `farm` 自己注册，否则会被 `inventoryCleanup` 当垃圾倒掉。改 `crops` 配置时白名单会自动跟着变：删掉一种作物，它的种子/收获物就不再受保护。
 
 ```toml
-[features.inventoryCleanup]
+# inventoryCleanup/config.toml
 enabled = false
 intervalMs = 300000          # 每轮检查间隔（至少 60000）
 initialDelayMs = 15000       # 进服后多久开始第一次清理
@@ -613,20 +678,20 @@ actionTimeoutMs = 15000
 
 | 字段 | 说明 |
 | --- | --- |
-| `reconnect.*` | 重连退避、超时、看门狗阈值（是否重连由 `features.autoReconnect.enabled` 控制） |
-| `log.dir` / `log.file` | 日志目录与文件名 |
-| `log.maxBytes` / `log.maxFiles` | 单文件上限与保留份数（默认 10MB × 5） |
+| `config.toml` 的 `reconnect.*` | 重连退避、超时、看门狗阈值（是否重连由 `autoReconnect/config.toml` 的 `enabled` 控制） |
+| `config.toml` 的 `log.dir` / `log.file` | 日志目录与文件名 |
+| `config.toml` 的 `log.maxBytes` / `log.maxFiles` | 单文件上限与保留份数（默认 10MB × 5） |
 
 ### alert（邮件告警，默认关闭）
 
-长期挂机时没人天天看日志。配置 `[alert]` 后，机器人会通过 SMTP 把关键事件发到邮箱；它独立于 `features.*` 功能开关，默认关闭，没填 SMTP 时不会发任何邮件。
+长期挂机时没人天天看日志。配置 `alert/` 后，机器人会通过 SMTP 把关键事件发到邮箱；它独立于功能模块开关，默认关闭（`alert/config.toml` 的 `enabled = false`），没填 SMTP 时不会发任何邮件。
 
 **会发邮件的场景**
 
 | 场景 | 级别 | 说明 |
 | --- | --- | --- |
 | 机器人死亡 | 错误 | 附带死亡坐标、维度、生命/饱食度、在线时长；`deathRespawn` 启用时随后自动重生 |
-| 生命值过低 | 警告 | `features.healthAlert.threshold` 触发；恢复后再次低于阈值会重新提醒 |
+| 生命值过低 | 警告 | `healthAlert/config.toml` 的 `threshold` 触发；恢复后再次低于阈值会重新提醒 |
 | 功能模块异常 | 错误 | 模块启动/停止/`onSpawn` 异常，以及模块内部 `logger.error`（由 `minLevel` 控制） |
 | 未捕获异常 | 错误 | `uncaughtException` / `unhandledRejection`；1 分钟内连续 3 次会先尽量发信再退出 |
 | 长时间离线 | 错误 | 连续离线，或反复短暂进服但一直没稳定在线，超过 `offlineAlertMs` |
@@ -634,12 +699,12 @@ actionTimeoutMs = 15000
 | 进程启动/退出 | 提示 | 可选，`startupNotify` / `shutdownNotify` |
 | 定时状态报告 | 提示 | 可选，`heartbeatHours` |
 
-> 死亡告警在连接层处理，即使关闭 `features.deathRespawn` 也仍然会发；低血量告警需要 `features.healthAlert` 开启。
+> 死亡告警在连接层处理，即使关闭 `deathRespawn` 模块也仍然会发；低血量告警需要 `healthAlert` 模块开启。
 
 **配置示例**
 
 ```toml
-[alert]
+# alert/config.toml
 enabled = true
 minLevel = "error"            # error（推荐）/ warn（会很吵）
 dedupeMs = 600000             # 同类告警 10 分钟内只发一封（日志类错误至少 6 小时）
@@ -648,8 +713,10 @@ includeRecentLogs = 40        # 邮件里附最近 40 行日志
 offlineAlertMs = 600000       # 连续离线/未稳定 10 分钟告警；0=关闭
 offlineRepeatMs = 86400000    # 一直没恢复则每 24 小时再提醒；0=只提醒一次
 heartbeatHours = 0            # 24 = 每天一封状态报告
+```
 
-[alert.email]
+```toml
+# alert/email.toml
 host = "smtp.qq.com"
 port = 465
 secure = true
@@ -672,28 +739,28 @@ to = ["you@example.com"]
 
 | 字段 | 说明 | 默认 |
 | --- | --- | --- |
-| `alert.enabled` | 总开关 | `false` |
-| `alert.minLevel` | 哪些日志额外发邮件：`error` / `warn` | `error` |
-| `alert.dedupeMs` | 同一类告警最短重复间隔（日志类错误另有 6 小时下限，避免故障期间刷屏） | `600000`（10 分钟） |
-| `alert.maxPerHour` | 每小时最多发几封；`0` = 不限制 | `12` |
-| `alert.includeRecentLogs` | 邮件附带最近多少行日志；`0` = 不附带 | `40` |
-| `alert.startupNotify` / `shutdownNotify` | 启动/退出通知 | `false` |
-| `alert.offlineAlertMs` | 连续离线/未稳定在线多久后告警；`0` = 关闭 | `600000`（10 分钟） |
-| `alert.offlineRepeatMs` | 一直没恢复时重复提醒间隔；`0` = 只提醒一次 | `86400000`（24 小时） |
-| `alert.heartbeatHours` | 定时状态报告间隔；`0` = 关闭 | `0` |
-| `alert.email.host` / `port` / `secure` | SMTP 地址、端口、是否隐式 TLS | 必填 / `465` / `true` |
-| `alert.email.requireTLS` | `secure=false` 时强制 STARTTLS | `true` |
-| `alert.email.user` / `password` | SMTP 账号和授权码；无认证的内网中继可留空 | 有认证时必填 |
-| `alert.email.from` | 发件人；留空使用 `user` | 空 |
-| `alert.email.to` | 收件人，字符串或数组 | 必填 |
-| `alert.email.subjectPrefix` | 主题前缀 | `[mc-bot]` |
-| `alert.email.timeoutMs` | SMTP 连接/发送超时 | `20000` |
-| `alert.email.tlsRejectUnauthorized` | 校验证书；只有自签证书的内网 SMTP 才改 `false` | `true` |
+| `alert/config.toml`: `enabled` | 总开关 | `false` |
+| `alert/config.toml`: `minLevel` | 哪些日志额外发邮件：`error` / `warn` | `error` |
+| `alert/config.toml`: `dedupeMs` | 同一类告警最短重复间隔（日志类错误另有 6 小时下限，避免故障期间刷屏） | `600000`（10 分钟） |
+| `alert/config.toml`: `maxPerHour` | 每小时最多发几封；`0` = 不限制 | `12` |
+| `alert/config.toml`: `includeRecentLogs` | 邮件附带最近多少行日志；`0` = 不附带 | `40` |
+| `alert/config.toml`: `startupNotify` / `shutdownNotify` | 启动/退出通知 | `false` |
+| `alert/config.toml`: `offlineAlertMs` | 连续离线/未稳定在线多久后告警；`0` = 关闭 | `600000`（10 分钟） |
+| `alert/config.toml`: `offlineRepeatMs` | 一直没恢复时重复提醒间隔；`0` = 只提醒一次 | `86400000`（24 小时） |
+| `alert/config.toml`: `heartbeatHours` | 定时状态报告间隔；`0` = 关闭 | `0` |
+| `alert/email.toml`: `host` / `port` / `secure` | SMTP 地址、端口、是否隐式 TLS | 必填 / `465` / `true` |
+| `alert/email.toml`: `requireTLS` | `secure=false` 时强制 STARTTLS | `true` |
+| `alert/email.toml`: `user` / `password` | SMTP 账号和授权码；无认证的内网中继可留空 | 有认证时必填 |
+| `alert/email.toml`: `from` | 发件人；留空使用 `user` | 空 |
+| `alert/email.toml`: `to` | 收件人，字符串或数组 | 必填 |
+| `alert/email.toml`: `subjectPrefix` | 主题前缀 | `[mc-bot]` |
+| `alert/email.toml`: `timeoutMs` | SMTP 连接/发送超时 | `20000` |
+| `alert/email.toml`: `tlsRejectUnauthorized` | 校验证书；只有自签证书的内网 SMTP 才改 `false` | `true` |
 
 **验证**
 
 ```bash
-node index.js --check          # 校验 [alert] 配置，不连接、不发信
+node index.js --check          # 校验 alert/ 配置，不连接、不发信
 node index.js --test-email     # 按配置发送一封测试邮件
 ```
 
@@ -741,7 +808,7 @@ node index.js --test-email     # 按配置发送一封测试邮件
    - 踢出原因会分类（令牌 / 重复登录 / 移动包 / 封禁），重复登录会等 30s 再连。
 
 6. **进食**
-   `autoEat` 每 30 秒检查 `bot.food`，`<= eatThreshold` 时从背包挑一种安全的食物：切到手上 → `use_item` → 吃满 → 换回原来的手持物品。背包安全食物总数低于 `minFoodCount` 时，会先去 `foodPoints` 取食物（只取安全食物，取到 `restockFoodCount` 或食物点拿空）；高处容器用 `stand` 指定站位。补货和进食都会先获取任务锁；如果 `treeFarm` 正在挖掘/开箱，本轮跳过，避免打断。
+   `autoEat` 每 30 秒检查 `bot.food`，`<= eatThreshold` 时从背包挑一种安全的食物：切到手上 → `use_item` → 吃满 → 换回原来的手持物品。背包安全食物总数低于 `minFoodCount` 时，会先去 `food-points/` 取食物（只取安全食物，取到 `restockFoodCount` 或食物点拿空）；高处容器用 `stand` 指定站位。补货和进食都会先获取任务锁；如果 `treeFarm` 正在挖掘/开箱，本轮跳过，避免打断。
    `bot.consume()` 只代表“服务器收到了使用物品”，并不保证饱食度真的上升，所以进食后会等 `health` 包确认（最多 1.2 秒）；没涨就立即再吃一口（最多 2 次）。两次都没涨才按 10 分钟节流告警，避免把“偶尔没吃到”刷成告警。
    如果服务端没有回进食确认包，会再用“饱食度是否真的上升”兜底判断，避免误报失败。
 
@@ -749,6 +816,8 @@ node index.js --test-email     # 按配置发送一封测试邮件
 
 ```bash
 node index.js --check                 # 校验配置 + 列出模块状态，不连接
+node index.js --check --verbose       # 同上，并列出实际加载的每个配置文件
+node index.js --check --config=目录   # 用另一套配置目录（多账号 / 测试服）
 node index.js --list-features         # 只列出模块及启停状态
 node index.js --once                  # 只连一次（约 20 秒）后退出，验证账号/服务器/协议
 node index.js --duration=60           # 只跑 60 秒
@@ -757,7 +826,7 @@ node index.js --verbose               # 更详细的日志（调试级别）
 node index.js --version=26.1          # 临时换协议版本
 node index.js --block-movement        # 本次运行屏蔽所有移动包（需 movementGuard 启用）
 node index.js --no-console            # 关闭交互控制台，只输出普通日志
-node index.js --test-email            # 按 [alert] 配置发送测试邮件
+node index.js --test-email            # 按 alert/config.toml 发送测试邮件
 node tools/status-ping.js             # 看服务器版本/在线人数，不需要登录
 node tools/eat-live-test.js           # 真实进食自检（需要当前饱食度 < 20，会真的吃掉一个食物）
 node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，验证 pathfinder/移动包
@@ -808,13 +877,13 @@ node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，�
 ## 常见问题
 
 **为什么角色一动不动？**
-移动能力现在是基础能力，但**没有任务调用时不会主动移动**：物理开启，所有控制键保持松开，角色仍站在原地。启用 `treeFarm` 后它会走到树点/箱子；如果希望强制原地，用 `node index.js --block-movement`，或把 `features.movementGuard.mode` 设为 `"block"`（此时移动服务会直接禁用）。
+移动能力现在是基础能力，但**没有任务调用时不会主动移动**：物理开启，所有控制键保持松开，角色仍站在原地。启用 `treeFarm` 后它会走到树点/箱子；如果希望强制原地，用 `node index.js --block-movement`，或把 `movementGuard/config.toml` 的 `mode` 设为 `"block"`（此时移动服务会直接禁用）。
 
 **如何配置自动砍树？**
-1. 在 `data/config.toml` 里加 `[features.treeFarm]`，把 `enabled` 设为 `true`；
-2. 用 `[[features.treeFarm.trees]]` 填树点（**泥土那一格**的 xyz），用 `[[features.treeFarm.chests]]` 填箱子坐标；
+1. 在 `data/config/treeFarm/config.toml` 里把 `enabled` 设为 `true`；
+2. 在 `treeFarm/trees/` 下新建一个 `*.toml` 填树点（**泥土那一格**的 xyz，文件名就是标签），在 `treeFarm/chests/` 下新建 `*.toml` 填箱子坐标；
 3. 先保持 `dryRun = true`，运行 `node index.js --check` 确认配置，再 `node index.js --duration=120` 观察一轮扫描日志；
-4. 坐标和树种都确认后改 `dryRun = false`。详细字段见上文「treeFarm（默认关闭）」和 `config.example.toml`。
+4. 坐标和树种都确认后改 `dryRun = false`。详细字段见上文「treeFarm（默认关闭）」和 `config.example/treeFarm/`。
 
 注意：v1 只支持 1x1 小树；深色橡木/红树需要 2x2 布局，会跳过。树点之间要留出树冠空间，室内树场还要有足够光照，否则树苗不会生长。
 
@@ -825,10 +894,10 @@ node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，�
 用 `./run.sh` 在真实终端里前台运行，底部会出现 `mc-bot>` 提示符，输入 `help` 查看命令。`./start.sh` 是后台模式，没有交互终端；需要看日志用 `tail -f data/logs/afk.log`。如果前台运行但不想看到提示符，加 `--no-console`。
 
 **如何临时关闭某个功能？**
-把 `data/config.toml` 里对应模块的 `enabled` 改成 `false`，例如：
+把对应模块 `config.toml` 里的 `enabled` 改成 `false`，例如：
 
 ```toml
-[features.autoEat]
+# data/config/autoEat/config.toml
 enabled = false
 ```
 
@@ -859,13 +928,13 @@ enabled = false
 那是服务端自己连不上认证服务器（不是你的账号或令牌问题）。程序会至少等待 15 秒再重连，通常一次就恢复；如果持续出现，说明认证服在维护，挂着等它恢复即可。
 
 **背包里没食物了怎么办？**
-`autoEat` 不会主动去捡地上的食物（`treeFarm` 只捡原木/树苗，`farm` 只捡自己收的作物/种子，不会把作物当食物）。如果配置了 `foodPoints`，背包食物低于 `minFoodCount` 时会自动去食物点位取；如果没配或者食物点位也空了，饱食度低时日志会每 10 分钟写一条 `饱食度偏低，但背包里没有可安全食用的食物` 的错误。也可以直接往背包里放食物，程序会自动切手。
+`autoEat` 不会主动去捡地上的食物（`treeFarm` 只捡原木/树苗，`farm` 只捡自己收的作物/种子，不会把作物当食物）。如果配置了 `food-points/`，背包食物低于 `minFoodCount` 时会自动去食物点位取；如果没配或者食物点位也空了，饱食度低时日志会每 10 分钟写一条 `饱食度偏低，但背包里没有可安全食用的食物` 的错误。也可以直接往背包里放食物，程序会自动切手。
 
 **会不会被判定为多开 / 顶号？**
 同一个账号同时只应该有一个实例。程序用 `data/instance.lock` 防止本机重复启动；如果确认没有实例在跑但提示已存在，删掉该文件即可。
 
-**密码明文放在 data/config.toml 安全吗？**
-文件权限已设为 `600`，并且整个 `data/` 都在 `.gitignore` 中；仓库里只提交了不含密码的 `config.example.toml`。首次部署先 `mkdir -p data && cp config.example.toml data/config.toml` 再填账号密码。
+**密码明文放在 data/config/ 安全吗？**
+整个 `data/` 都在 `.gitignore` 中，仓库里只提交不含密码的 `config.example/` 模板目录；账号密码只写在 `data/config/config.toml`。首次部署先 `mkdir -p data && cp -r config.example data/config` 再填账号密码，并建议执行 `chmod -R go-rwx data/config`。
 
 **日志太大？**
 `data/logs/afk.log` 超过 10MB 自动轮转，保留 5 份；`data/logs/console.log` 是 `start.sh` 捕获的控制台输出，可定期清理。

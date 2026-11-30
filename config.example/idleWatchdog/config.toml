@@ -1,0 +1,3 @@
+# 连接假死检测（对应旧版的 [features.idleWatchdog]）
+enabled = true
+intervalMs = 10000            # 多久检查一次是否假死
