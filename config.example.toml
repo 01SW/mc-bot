@@ -134,7 +134,107 @@ actionTimeoutMs = 15000       # 单次挖掘/放置/开箱超时
 # z = 100
 # stand = { x = 110, y = 64, z = 100 }  # 可选：箱子在高处/隔着台阶时，站到这里再开
 
+# ---------------- 种植：自动收获 / 补种 / 存箱 ----------------
+# 一块农田 = 一个长方体区域，机器人只处理区域内的作物，区域外的一概不碰。
+# 区域框的是“作物所在的那一层”，不是耕地那一层：耕地在 y=63、作物在 y=64 时填 y = 64。
+# 区域体积上限 4096 格，所以 y 范围尽量只留作物那一层（多层田才放大 y）。
+#
+# 每轮流程：扫描所有农田 -> 收获成熟作物 -> 捡掉落 -> 补种同类型作物 -> 存箱。
+# 补种用的种子就是收获时掉的，所以出发去收获时身上可以没有该作物的种子。
+#   * 每种种子在背包里至少留 keepSeedStacks 组（默认 1 组 = 64 个），保证随时能补种；
+#   * 种子≠收获物（小麦、甜菜根）：超出一组的种子丢进 [features.trash] 点位；
+#     没配垃圾箱时会改存收获箱并告警（避免种子占满背包让模块停摆）；
+#   * 种子=收获物（胡萝卜、马铃薯、地狱疣）：超出一组的数量作为收获物存箱；
+#   * 本轮还有格子没补上时会多留一些种子（最多再多一组），下一轮不用等新掉落。
+#
+# 机器人不会踩作物：作物方块会被寻路当成障碍（avoidCrops），站位也只会选
+# “脚下不是耕地/灵魂沙”的走道，并且不会选在仙人掌/岩浆块/营火这类伤害方块上。
+# 但寻路途中仍可能经过空地块、或从高处落到耕地上把耕地踩坏，所以农田要走道、
+# 并尽量与田面齐平；够不到的格子会跳过并汇总告警。
+[features.farm]
+enabled = false
+intervalMs = 300000           # 每轮间隔（至少 60000）
+maxCycleMs = 600000           # 单轮最长执行时间，超时留给下一轮
+keepSeedStacks = 1            # 每种种子至少留几组（1 组 = 64 个）；0=不留，全部按规则存箱/丢弃
+collectDrops = true           # 收完是否捡附近的掉落物；补种种子来自掉落物，建议保持 true
+dropRadius = 4                # 捡掉落物的半径（相对一批收获点的包围盒再外扩）
+dropWaitMs = 1500             # 收完后等多久再扫描一次地面掉落（只扫一遍，不追新掉落）；
+                              # 0 = 不等待、立即扫一次（不是关闭捡掉落）
+maxPlotsPerCycle = 0          # 每轮最多收获几格；0=不限制
+avoidCrops = true             # 寻路避开作物方块 + 站位只选非种植格（作物撞碎不掉落、耕地踩坏不可恢复）
+fillEmpty = true              # 是否给空地补种（用农田配置的 crop）
+chestTypes = ["chest", "trapped_chest", "barrel", "hopper"]  # 允许打开的容器
+dryRun = false                # true=只扫描并打印计划，不移动/不破坏/不存放
+pathTimeoutMs = 30000         # 单次寻路超时
+actionTimeoutMs = 15000       # 单次收获/放置/开箱超时
+
+# 作物表：默认是原版里“收获后能拿回种子、需要补种”的五种作物。
+# 想增删作物时，把下面整块 [[features.farm.crops]] 复制到 data/config.toml 再改：
+#   * 删掉某项 = 不再收获/补种该作物；
+#   * 加一项 = 支持同样机制的模组作物（作物方块名、种子、产物、成熟 age、土壤）。
+# 限制：只支持“种在下方方块顶面”的作物（小麦/胡萝卜/地狱疣这类竖直生长的）。
+# 可可这类种在树干侧面、或需要指定放置面的作物不支持。
+# 注意：配置里一旦出现 [[features.farm.crops]]，就会整体替换默认表，所以要把想保留的都列上。
+#
+# [[features.farm.crops]]
+# name = "wheat"              # 唯一标识，farms[].crop 引用它
+# block = "wheat"             # 田里的作物方块
+# seed = "wheat_seeds"        # 补种用的物品
+# products = ["wheat"]        # 收获物（存箱）；种子兼收获物时也写在这里
+# matureAge = 7               # 成熟所需的 age 值
+# soil = "farmland"           # 必须长在什么方块上
+# ageProperty = "age"         # 可选：成熟度方块属性名（部分模组用 "growth" 等，默认 "age"）
+#
+# [[features.farm.crops]]
+# name = "carrots"
+# block = "carrots"
+# seed = "carrot"
+# products = ["carrot"]
+# matureAge = 7
+# soil = "farmland"
+#
+# [[features.farm.crops]]
+# name = "potatoes"
+# block = "potatoes"
+# seed = "potato"
+# products = ["potato", "poisonous_potato"]
+# matureAge = 7
+# soil = "farmland"
+#
+# [[features.farm.crops]]
+# name = "beetroots"
+# block = "beetroots"
+# seed = "beetroot_seeds"
+# products = ["beetroot"]
+# matureAge = 3
+# soil = "farmland"
+#
+# [[features.farm.crops]]
+# name = "nether_wart"
+# block = "nether_wart"
+# seed = "nether_wart"
+# products = ["nether_wart"]
+# matureAge = 3
+# soil = "soul_sand"
+
+# 农田：from/to 是作物层的两个对角（顺序无所谓），可写多个。
+# crop 必须写在上面作物表的 name 里；它只用于“空地补种”，田里已经种了别的作物时
+# 不会擅自改种，只会推送一条告警（避免把别人的田改种成另一种作物）。
+# [[features.farm.farms]]
+# name = "西边小麦田"          # 可选，日志里用
+# crop = "wheat"               # 可选：空地用它补种；不填则空地不补种
+# from = { x = 100, y = 64, z = 100 }
+# to = { x = 108, y = 64, z = 108 }
+
+# 容器：收获物存到这里，会选最近的、还有空间的箱子。
+# [[features.farm.chests]]
+# x = 110
+# y = 64
+# z = 100
+# stand = { x = 109, y = 64, z = 100 }  # 可选：容器在高处时先走到这个站位
+
 # 通用垃圾箱：treeFarm 的树苗箱满了以后，多余树苗会存到这里；
+# farm 的多余种子（小麦种子/甜菜种子）也丢到这里；
 # inventoryCleanup 也会把背包里非白名单的物品存到这里。
 [features.trash]
 enabled = true
