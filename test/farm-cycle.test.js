@@ -44,6 +44,8 @@ function createHarness ({
   soulSandCells = [],
   dryRun = false,
   intervalMs = 300000,
+  // 传入假任务队列时，周期到点只入队（不直接执行）
+  queue = null,
   dropWaitMs = drops ? 10 : 0,
   collectDrops = drops,
   // 收获产物是直接进背包（模拟自动拾取）还是只在 drops=true 时变成掉落物实体
@@ -290,7 +292,8 @@ function createHarness ({
   const control = {
     isActive: () => true,
     onSpawn (fn) { spawnCallback = fn },
-    tasks: null
+    tasks: null,
+    services: queue ? { queue } : {}
   }
 
   const featureConfig = {
@@ -365,6 +368,22 @@ function createHarness ({
 function summaries (harness) {
   return harness.logs.map((entry) => entry.message)
     .filter((message) => /^(\[dryRun\] )?(\[中止\] )?种植周期(完成|中止)/.test(message))
+}
+
+function waitFor (predicate, timeoutMs = 8000, intervalMs = 50) {
+  return new Promise((resolve, reject) => {
+    const startedAt = Date.now()
+    const timer = setInterval(() => {
+      if (predicate()) {
+        clearInterval(timer)
+        resolve()
+      } else if (Date.now() - startedAt > timeoutMs) {
+        clearInterval(timer)
+        reject(new Error('等待条件超时'))
+      }
+    }, intervalMs)
+    if (typeof timer.unref === 'function') timer.unref()
+  })
 }
 
 function waitForSummary (harness, timeoutMs = 9000) {
@@ -881,6 +900,44 @@ test('farm 周期：容器只放进去一部分就满了时，按实际搬入数
     // 2 个小麦：第一次搬 1 个后失败，重试搬剩下 1 个 → 日志必须记 2（和箱子里的真实数量一致）
     assert.match(summary, /存箱 2/, `部分存入也要按实际数量记账：${summary}`)
     assert.deepStrictEqual(harness.errorMessages(), [])
+  } finally {
+    harness.instance.stop()
+  }
+})
+
+test('farm 周期：接入任务队列后只入队，由队列调度执行', async () => {
+  const registered = new Map()
+  const enqueued = []
+  const fakeQueue = {
+    register (key, definition) {
+      registered.set(key, definition)
+      return () => registered.delete(key)
+    },
+    enqueue (key, options) {
+      enqueued.push({ key, options })
+      return true
+    }
+  }
+  const harness = createHarness({
+    mature: [{ position: new Vec3(0, 64, 0) }],
+    seeds: { wheat_seeds: 100 },
+    queue: fakeQueue
+  })
+
+  try {
+    harness.start()
+    // 首轮在进服 5 秒后入队；队列不执行时不应该自己跑周期
+    await waitFor(() => enqueued.length > 0, 8000)
+    assert.deepStrictEqual(enqueued.map((entry) => entry.key), ['farm'])
+    assert.strictEqual(harness.summary(), null, '入队后不应绕过队列直接执行')
+
+    const definition = registered.get('farm')
+    assert.ok(definition, 'farm 应把周期任务注册到队列')
+    assert.strictEqual(definition.preemptible, undefined)
+
+    // 队列调用 run() 时才真正执行一轮
+    await definition.run({ preempted: false, stopped: false })
+    assert.match(harness.summary(), /种植周期完成/)
   } finally {
     harness.instance.stop()
   }

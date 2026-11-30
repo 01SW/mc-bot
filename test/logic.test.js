@@ -421,6 +421,83 @@ test('饱食度监控：进食期间获取并在结束后释放任务锁', async
   monitor.stop()
 })
 
+test('饱食度监控：队列模式下低饱食度只入队，由队列任务执行进食并排队拿锁', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 10 })
+  const calls = []
+  const queue = { enqueue (key, options) { calls.push({ key, options }); return true } }
+  let held = false
+  const monitor = createFoodMonitor(bot, eatFeature, noopLogger, {
+    autoStart: false,
+    queue,
+    acquireLock: async () => {
+      held = true
+      return () => { held = false }
+    }
+  })
+
+  await monitor.check()
+  assert.strictEqual(bot.consumeCalls, 0, '队列模式不应直接进食，必须先入队')
+  assert.strictEqual(calls.length, 1)
+  assert.strictEqual(calls[0].key, 'eat')
+
+  await monitor.eatNow()
+  assert.strictEqual(bot.consumeCalls, 1)
+  assert.strictEqual(held, false, '进食结束后必须释放锁')
+  monitor.stop()
+})
+
+test('饱食度监控：队列模式下食物不足只入队补货任务', async () => {
+  const bot = fakeBot({ items: [{ name: 'bread', slot: 36, count: 3 }], food: 20 })
+  const feature = { ...eatFeature, minFoodCount: 10, restockFoodCount: 64, foodPoints: [{ x: 0, y: 64, z: 0 }] }
+  const keys = []
+  const queue = { enqueue (key) { keys.push(key); return true } }
+  let held = false
+  let restocks = 0
+  const monitor = createFoodMonitor(bot, feature, noopLogger, {
+    autoStart: false,
+    queue,
+    acquireLock: async () => {
+      held = true
+      return () => { held = false }
+    },
+    restockFood: async () => {
+      restocks++
+      assert.strictEqual(held, true, '补货期间必须持有任务锁')
+      return { ok: true, reason: 'withdrawn', withdrawn: 61 }
+    }
+  })
+
+  await monitor.check()
+  assert.deepStrictEqual(keys, ['restockFood'])
+  assert.strictEqual(restocks, 0, '队列模式不应直接去补货')
+
+  await monitor.restockNow()
+  assert.strictEqual(restocks, 1)
+  assert.strictEqual(held, false)
+  monitor.stop()
+})
+
+test('饱食度监控：队列模式没有食物时退避，不会每轮都请求插队', async () => {
+  const bot = fakeBot({ items: [{ name: 'stone', slot: 36, count: 64 }], food: 8 })
+  const calls = []
+  const queue = { enqueue (key) { calls.push(key); return true } }
+  const monitor = createFoodMonitor(bot, eatFeature, noopLogger, {
+    autoStart: false,
+    queue,
+    acquireLock: async () => () => {}
+  })
+
+  await monitor.check()
+  assert.deepStrictEqual(calls, ['eat'])
+
+  await monitor.eatNow()
+  assert.strictEqual(bot.consumeCalls, 0, '没有食物时不应进食')
+
+  await monitor.check()
+  assert.deepStrictEqual(calls, ['eat'], '退避期内不应再次入队插队')
+  monitor.stop()
+})
+
 test('eatOnce 第一口没生效时会自动再吃一口', async () => {
   const { EventEmitter } = require('node:events')
   const bus = new EventEmitter()

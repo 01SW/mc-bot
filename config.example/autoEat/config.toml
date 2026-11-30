@@ -1,5 +1,7 @@
 # 自动进食（对应旧版的 [features.autoEat]）
 # 食物点位放在同目录的 food-points/ 下，每个文件一个点位。
+# 任务队列启用（taskQueue）时，进食是最高优先级任务：会请求砍树/种植先暂停，
+# 吃完再继续被中断的任务；补货属于后台任务，闲时才执行。
 enabled = true
 eatThreshold = 16             # 饱食度 <= 该值时自动进食（1-20）
 checkIntervalMs = 30000       # 检查间隔

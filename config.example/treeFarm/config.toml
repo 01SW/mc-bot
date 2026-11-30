@@ -7,7 +7,7 @@
 # 修改后先运行 node index.js --check；建议先用 dryRun = true 观察一轮再正式启用。
 # ============================================================
 enabled = false
-intervalMs = 300000           # 每轮间隔（至少 60000）
+intervalMs = 300000           # 每轮间隔（至少 60000）；接入任务队列后即“到点入队”的间隔
 maxCycleMs = 600000           # 单轮最长执行时间，超时留给下一轮
 treeTypes = ["oak", "birch", "spruce"]  # 支持 oak/birch/spruce/jungle/acacia/cherry/pale_oak
 useTool = "never"             # never=空手（默认）；auto=优先用背包里的斧子，耐久不足再空手
