@@ -1,0 +1,58 @@
+# 物资运输走测路线（示例）
+#
+# 复制到 data/courier-route.toml 再改坐标（data/ 已被 gitignore）：
+#   cp tools/courier-route.example.toml data/courier-route.toml
+#
+# 用法：
+#   node tools/courier-live-test.js --route=data/courier-route.toml --dry-run
+#   node tools/courier-live-test.js --route=data/courier-route.toml
+#
+# 路线 = 进服点 → 拐点 → 源容器；取货后原路返回 → 目标容器。
+#
+# 重要：拐点必须放在隧道内部（入口、每个拐弯、每层台阶），不能只给两个端点。
+# path 模式下 A* 只会在相邻两个航点之间选最短路径；隧道不封死或航点不在隧道里，
+# 它就会走地面/洞穴。细节见 README「怎么让机器人走隧道」。
+#
+# 行走模式：
+#   "path"   = A* 寻路（默认）；maxDeviation 检查是否偏离航点连线
+#   "tunnel" = 不做 A*，直接朝下一个拐点走；适合地底直隧道
+# travelMode = "path"
+# maxDeviation = 8         # path 模式：偏离航点连线超过多少格就中止（0 = 关闭）
+# tunnelSprint = true      # tunnel 模式：按住冲刺
+#
+# [[waypoints]] 只填拐点/台阶；path 模式按 maxSegment 自动细分，tunnel 模式拐点就是目标；
+# 相邻两个拐点之间必须是能直着走的路段（隧道直段、直楼梯），
+# 拐弯和高度变化处各放一个拐点。
+
+name = "农场A → 基地"
+
+# 取什么物品；留空 = 取源容器第一个非空格子
+item = "ominous_bottle"
+count = 1
+
+maxSegment = 48            # 每段最长格数；直隧道 32~48 比较稳
+segmentTimeoutMs = 60000   # 单段寻路超时
+chunkTimeoutMs = 15000     # 等待目标区块加载超时
+retries = 2                # 单段失败重试次数
+# dimension = "overworld"  # 可选；和 bot.game.dimension 不符时直接退出
+
+[source]                   # 农场产物箱（取货）
+x = -512
+y = 70
+z = 300
+# stand = { x = -511, y = 70, z = 300 }   # 容器在高处/墙里时填站位
+
+[destination]              # 基地收件箱（放货）
+x = 120
+y = 64
+z = 100
+
+[[waypoints]]              # 基地 → 农场的拐点（按顺序）；第一个放在隧道入口
+x = 0
+y = 64
+z = 0
+
+[[waypoints]]
+x = -256
+y = 64
+z = 150

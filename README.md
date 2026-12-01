@@ -173,6 +173,7 @@ lib/
   task-lock.js       连接级任务互斥锁（autoEat / 生产任务共用）
   task-queue.js      连接级任务队列（周期任务串行执行、进食等紧急任务插队）
   movement/index.js  基础移动服务（pathfinder + 物理 + 安全 Movements）
+  courier/route.js   运输路线解析/校验/航点细分（纯函数，走测工具与 courier 模块共用）
   alerts/
     index.js         邮件告警中心（模板、去重、限流、队列、重试）
     email.js         SMTP 发送（nodemailer，支持 465 隐式 TLS / 587 STARTTLS）
@@ -201,6 +202,8 @@ test/                单元测试（模块开关、配置校验、进食、移�
 tools/status-ping.js 查询服务器版本 / 在线人数（不登录）
 tools/eat-live-test.js 真实进食自检
 tools/movement-live-test.js 真实移动自检（走 4 格，验证 pathfinder/移动包）
+tools/courier-live-test.js  物资运输走测（v0）：长距离航点行走 + 开箱取放
+tools/courier-route.example.toml  走测路线模板（复制到 data/courier-route.toml 再改坐标）
 run.sh / start.sh / stop.sh  前台 / 后台启停脚本
 
 data/                运行时数据目录（整个目录被 gitignore，不提交）
@@ -888,10 +891,49 @@ node index.js --test-email            # 按 alert/config.toml 发送测试邮件
 node tools/status-ping.js             # 看服务器版本/在线人数，不需要登录
 node tools/eat-live-test.js           # 真实进食自检（需要当前饱食度 < 20，会真的吃掉一个食物）
 node tools/movement-live-test.js      # 真实移动自检：向前走 4 格，验证 pathfinder/移动包
+node tools/courier-live-test.js --route=data/courier-route.toml --dry-run   # 物资运输走测（先演练）
 # treeFarm：先保持 dryRun=true，运行 node index.js --duration=120 观察扫描日志，确认后再改 false
 ```
 
 单测：`npm test`；语法检查：`npm run check`。
+
+### 物资运输走测（v0）
+
+`tools/courier-live-test.js` 用来在正式写 `courier` 模块之前，先验证长距离运输最关键的三件事：**航点行走、目标区块加载、开箱取放**。
+
+```bash
+cp tools/courier-route.example.toml data/courier-route.toml   # data/ 已被 gitignore
+# 改坐标：源容器、目标容器、拐点
+node tools/courier-live-test.js --route=data/courier-route.toml --dry-run
+node tools/courier-live-test.js --route=data/courier-route.toml
+```
+
+- 路线 = 进服点 → `[[waypoints]]` 拐点 → 源容器；取货后原路返回 → 目标容器。
+- `[[waypoints]]` 只填拐点；`path` 模式按 `maxSegment`（默认 48 格）自动细分，`tunnel` 模式拐点就是目标。相邻拐点之间必须是能直着走的路段（隧道直段、直楼梯），拐弯和高度变化处各放一个拐点。
+- `path` 模式每段先轮询目标方块是否加载（`bot.blockAt` 非空），再 `waitForChunks` → 寻路 → 校验到达偏差；失败按 `retries` 重试，仍失败就中止整条链，不跳过。
+- 输出每段的等区块时间、段耗时、重试次数，最后写 `data/logs/courier-live-report.json`，方便对比不同 `maxSegment` / 隧道宽度。
+- `--dry-run` 只走路线、开箱查看，不真正取放；第一次跑建议先 dry-run。
+- 走测不处理进食和战斗：出发前把饱食度吃满，只在你自己修好的安全通道里跑。
+- 它只验证行走和开箱，不做运输调度；`courier` 模块（job/loop、状态落盘、失败回基地）等走测通过后再写。
+
+#### 怎么让机器人走隧道
+
+**航点只是“要到达的点”，不是“路线”**：`path` 模式下 A* 会在相邻两个航点之间自己选最短路径。只给基地和农场两个端点，它会走地面/洞穴，不会知道你的隧道。
+
+要让机器人走隧道，三件事：
+
+1. **航点放进隧道里**：入口、每个拐弯、每层台阶各放一个。直段不用管——脚本按 `maxSegment` 自动细分，细分点仍在隧道里。
+2. **隧道封死**：侧壁不要有通向洞穴/地表的洞。A* 在封闭隧道里没有别的路可走，只能沿隧道到下一个航点。
+3. **台阶/竖井每层放航点**：不要在台阶两端只放两个点，直线细分会从楼梯中间穿过去（点落在实心方块里，走不到）。
+
+两种模式：
+
+| `travelMode` | 行为 | 适合 |
+| --- | --- | --- |
+| `"path"`（默认） | A* 寻路；`maxDeviation` 每 0.5 秒检查是否偏离航点连线，超过就中止并报“偏离航点连线” | 天空桥、有拐弯/台阶的隧道、需要绕障碍 |
+| `"tunnel"` | 不做 A*，直接朝下一个拐点按住前进；第一段（进服点→隧道入口）仍用 A*；卡住跳一下，仍卡住退回 A* | 地底直隧道，拐点可以放得很稀 |
+
+`tunnel` 模式的第一个拐点要放在**隧道入口**（从进服点到入口要有通路），因为第一段仍用 A*。天空桥建议用 `path`：A* 的 `maxDropDown=4` 不会让它从桥上跳下去，但还是要加护栏；上桥的楼梯要放航点。地底直隧道建议用 `tunnel`：它不寻路，天然不会从侧洞绕出去。
 
 > 26.3 测试服：本地用 Paper 26.3 + ViaVersion/ViaBackwards，端口 25600，1.21.4 客户端可通过 ViaBackwards 进入。26.3 的命令名有变化，例如随机刻是 `random_tick_speed`（不是 `randomTickSpeed`），`keep_inventory` 等 gamerule 也改成了 snake_case，搭测试场景时注意。另外实测发现 **26.3 里未浇水的耕地会退化**（耕地→土→草，上面的作物随之消失），搭种植场景时必须给农田浇水，否则会出现随机空地块。
 
