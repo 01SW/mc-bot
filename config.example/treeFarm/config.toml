@@ -19,6 +19,7 @@ requireLeaves = true          # 必须附近有树叶才认作树，降低误砍
 maxLogsPerTree = 64           # 单棵树最多砍多少个原木
 maxTreeHeight = 24            # 树干相对树点的最大高度
 structureGuardRadius = 1      # 树点旁几格内出现其他原木就保守跳过（0=关闭，最大4）
+structureGuardIgnoreTrees = false  # true=附近“自带树叶”的原木当作小树忽略（树场里掉落的树苗长成小树时不空转）
 stepBlock = "dirt"            # 7格高树自动垫1格用；没有时用背包原木；false=关闭
 maxTreesPerCycle = 0          # 每轮最多处理几棵树；0=不限制
 collectDrops = true           # 砍完是否在附近捡原木/树苗

@@ -51,7 +51,7 @@ username = "you@example.com"   # 微软账号邮箱或任意唯一标识；passw
 机器人成功进入服务器（spawn）后，以下常驻模块**默认启用**，无需额外参数：
 
 - **autoReconnect**：掉线、被踢、登录/进服超时、长时间收不到数据包都会自动重连。
-- **autoEat**：饱食度 `<= eatThreshold`（默认 16）时自动吃背包里的安全食物；背包食物总数低于 `minFoodCount` 时自动去配置的食物点位取食物。
+- **autoEat**：饱食度 `<= eatThreshold`（默认 16）时自动吃背包里的安全食物，**一次进食任务会一直吃到饱（food=20）**；背包食物总数低于 `minFoodCount` 时自动去配置的食物点位取食物。
 - **movementGuard**：补发 `tick_end`，兼容 26.3 服务端；必要时可切换为屏蔽移动包。
 - **idleWatchdog**：连接假死（长时间无数据包）时主动断开重连。
 - **deathRespawn**：意外死亡后自动重生。
@@ -513,6 +513,7 @@ z = 100
 | `requireLeaves` | 必须附近有树叶才认作树，降低误砍建筑风险 | `true` |
 | `maxLogsPerTree` / `maxTreeHeight` | 单棵树原木数、高度上限 | `64` / `24` |
 | `structureGuardRadius` | 树点旁几格内出现其他目标树种原木时保守跳过；`0` 关闭 | `1` |
+| `structureGuardIgnoreTrees` | `true` 时把旁边“自带树叶”的原木当作小树忽略（树场里掉落的树苗长成小树时不再长期跳过） | `false` |
 | `stepBlock` | 7 格高树自动垫 1 格用的方块（dirt/cobblestone/木板/原木）；`false` 关闭 | `dirt` |
 | `maxTreesPerCycle` | 每轮最多处理几棵树；`0` = 不限制 | `0` |
 | `collectDrops` / `dropRadius` / `dropWaitMs` | 是否捡原木/树苗；全部砍完后等待多久再**扫描一次**地面掉落（只扫一遍） | `true` / `8` / `4000` |
@@ -530,7 +531,7 @@ z = 100
 - **垫高有护栏**：只有贴着目标树干（水平 ≤ `STEP_MAX_HORIZONTAL`=3 格）时才允许垫高，单次最多垫 `STEP_MAX_CLIMB`=4 格；垫了仍然够不到就原路拆回落地，不会把方块垫光、把角色留在高塔上（2026-11-15 事故：离目标 7 格原地向上垫了 17 格，够不到任何树也下不来）。
 - **卡住自救**：一轮里连续 `STUCK_TIMEOUT_LIMIT`=3 次寻路超时就判定角色被卡住，先拆掉自己垫的方块落地、必要时从树冠清理树叶下来，并跳过本轮剩余点位，不再让每个点都白等 30 秒 `pathTimeoutMs`；日志会打一条明确的 `连续 N 次寻路超时，角色可能被卡住` 告警。
 - 补种/放置前会再确认一次可及范围（`unreachable-after-move`），避免寻路“假成功”后干等 5 秒 `blockUpdate` 超时。
-- **建筑安全**：只沿树点正上方的垂直树干取原木，不再向四周 BFS；树点旁边紧贴的原木建筑会被 `structureGuardRadius`（默认 1 格）识别并保守跳过，不会连带着砍掉。`structureGuardRadius=0` 可关闭该保护，不建议。
+- **建筑安全**：只沿树点正上方的垂直树干取原木，不再向四周 BFS；树点旁边紧贴的原木建筑会被 `structureGuardRadius`（默认 1 格）识别并保守跳过，不会连带着砍掉。`structureGuardRadius=0` 可关闭该保护，不建议；树场里经常有掉落树苗长成的小树，可设 `structureGuardIgnoreTrees=true` 只忽略“带树叶的原木”，既保住建筑又能把小树点继续跑起来。
 - 高处原木优先尝试点位配置的 `stand` 高台；没配置时尝试寻路靠近。仍然够不到的会标记为未完成，不为了一个点卡死整轮。
 - 如果树干底部已砍空、上方还有悬空原木（够不到或被 `maxLogsPerTree` 截断），下一轮/同一轮会尝试回收；回收失败只冷却 2 分钟，不会直接锁 30 分钟。
 - 如果机器人为了靠近原木走到树叶上，移动失败时会尝试向下清理脚底树叶回到地面，然后重试寻路/存箱。
