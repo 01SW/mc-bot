@@ -55,6 +55,24 @@ test('默认作物表：种子和收获物都注册进背包白名单', () => {
       assert.ok(snapshot.names.has(product), `缺少收获物 ${product}`)
     }
   }
+  // 毒马铃薯是副产物：默认不存箱、不进白名单，交给背包清理
+  assert.ok(!snapshot.names.has('poisonous_potato'))
+})
+
+test('storeByproducts=false（默认）：副产物不进白名单，种子仍需保留', () => {
+  const snapshot = createFarmAndSnapshot({ storeByproducts: false })
+  for (const name of ['wheat_seeds', 'beetroot_seeds']) {
+    assert.ok(snapshot.names.has(name), `种子 ${name} 必须保留（补种要用）`)
+  }
+  assert.ok(!snapshot.names.has('poisonous_potato'), '毒马铃薯默认交给背包清理')
+})
+
+test('storeByproducts=true：小麦种子/甜菜种子/毒马铃薯都进白名单', () => {
+  const snapshot = createFarmAndSnapshot({ storeByproducts: true })
+  for (const name of ['wheat_seeds', 'beetroot_seeds', 'poisonous_potato']) {
+    assert.ok(snapshot.names.has(name), `${name} 应被种植模块保护`)
+    assert.strictEqual(classifyItem({ name }, { names: snapshot.names }), 'whitelist', `${name} 不应被背包清理`)
+  }
 })
 
 test('不可食用的收获物（小麦、地狱疣、甜菜根）也被注册', () => {

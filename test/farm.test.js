@@ -13,6 +13,8 @@ const {
   isPassableBlock,
   isStandableBase,
   buildCropRegistry,
+  applyByproducts,
+  BYPRODUCTS,
   cropAge,
   isMatureCrop,
   classifyPlot,
@@ -107,7 +109,8 @@ test('默认作物表包含原版需要补种的五种作物', () => {
   assert.strictEqual(wheat.matureAge, 7)
   assert.strictEqual(wheat.soil, 'farmland')
   const potato = DEFAULT_CROPS.find((crop) => crop.name === 'potatoes')
-  assert.deepStrictEqual(potato.products, ['potato', 'poisonous_potato'])
+  // 毒马铃薯是副产物，默认不在 products 里（storeByproducts=true 时并入）
+  assert.deepStrictEqual(potato.products, ['potato'])
   const wart = DEFAULT_CROPS.find((crop) => crop.name === 'nether_wart')
   assert.strictEqual(wart.soil, 'soul_sand')
 })
@@ -379,13 +382,21 @@ test('planInventoryDisposition：种子就是收获物时只留一组，其余�
     { name: 'potato', count: 70 },
     { name: 'poisonous_potato', count: 2 }
   ]
-  const plan = planInventoryDisposition(items, registry, 64)
+  // 毒马铃薯是副产物：默认不算收获物（留给背包清理），开启 storeByproducts 后才存箱。
+  const withByproducts = buildCropRegistry(applyByproducts(DEFAULT_CROPS, true))
+  const plan = planInventoryDisposition(items, withByproducts, 64)
 
   const deposit = new Map(plan.deposit.map((entry) => [entry.item.name, entry.count]))
   assert.strictEqual(deposit.get('carrot'), 36)
   assert.strictEqual(deposit.get('potato'), 6)
   assert.strictEqual(deposit.get('poisonous_potato'), 2)
   assert.strictEqual(plan.surplusSeeds.length, 0, '种子=收获物时没有“多余种子”')
+
+  const plain = planInventoryDisposition(items, registry, 64)
+  assert.ok(!plain.deposit.some((entry) => entry.item.name === 'poisonous_potato'),
+    '默认情况下毒马铃薯不应进收获箱')
+  assert.ok(!plain.surplusSeeds.some((entry) => entry.item.name === 'poisonous_potato'),
+    '默认情况下毒马铃薯也不应由种植模块丢弃（交给背包清理）')
 })
 
 test('planInventoryDisposition：甜菜种子走垃圾桶，地狱疣既是种子又是收获物', () => {
@@ -432,17 +443,39 @@ test('planInventoryDisposition：keepSeedCount=0 时种子全部视为多余', (
 
 test('whitelistedItems 覆盖作物表里的种子与收获物', () => {
   const names = whitelistedItems(registry)
-  for (const expected of ['wheat', 'wheat_seeds', 'carrot', 'potato', 'poisonous_potato', 'beetroot_seeds', 'beetroot', 'nether_wart']) {
+  for (const expected of ['wheat', 'wheat_seeds', 'carrot', 'potato', 'beetroot_seeds', 'beetroot', 'nether_wart']) {
     assert.ok(names.includes(expected), `白名单应包含 ${expected}`)
   }
+  assert.ok(!names.includes('poisonous_potato'), '毒马铃薯默认不进白名单（交给背包清理）')
   assert.strictEqual(whitelistedItems(buildCropRegistry([])).length, 0)
+})
+
+test('applyByproducts：true 时把副产物并入对应作物，false 时移除', () => {
+  const on = buildCropRegistry(applyByproducts(DEFAULT_CROPS, true))
+  assert.deepStrictEqual(on.definitions.get('wheat').products, ['wheat', 'wheat_seeds'])
+  assert.deepStrictEqual(on.definitions.get('beetroots').products, ['beetroot', 'beetroot_seeds'])
+  assert.deepStrictEqual(on.definitions.get('potatoes').products, ['potato', 'poisonous_potato'])
+  assert.strictEqual(on.productToCrop.get('poisonous_potato'), 'potatoes')
+
+  const off = buildCropRegistry(applyByproducts(DEFAULT_CROPS, false))
+  assert.deepStrictEqual(off.definitions.get('wheat').products, ['wheat'])
+  assert.deepStrictEqual(off.definitions.get('beetroots').products, ['beetroot'])
+  assert.deepStrictEqual(off.definitions.get('potatoes').products, ['potato'])
+
+  // 自定义作物表里如果已经写了副产物，false 也会移除；不存在的作物直接跳过
+  const custom = applyByproducts([
+    { name: 'potatoes', block: 'potatoes', seed: 'potato', products: ['potato', 'poisonous_potato'], matureAge: 7, soil: 'farmland' }
+  ], false)
+  assert.deepStrictEqual(custom[0].products, ['potato'])
+  assert.strictEqual(BYPRODUCTS.length, 3)
 })
 
 test('isSeedItem / isProductItem / isToolItem', () => {
   assert.strictEqual(isSeedItem(registry, 'wheat_seeds'), true)
   assert.strictEqual(isSeedItem(registry, 'wheat'), false)
   assert.strictEqual(isProductItem(registry, 'wheat'), true)
-  assert.strictEqual(isProductItem(registry, 'poisonous_potato'), true)
+  assert.strictEqual(isProductItem(registry, 'poisonous_potato'), false)
+  assert.strictEqual(isProductItem(buildCropRegistry(applyByproducts(DEFAULT_CROPS, true)), 'poisonous_potato'), true)
   assert.strictEqual(isProductItem(registry, 'wheat_seeds'), false)
   assert.strictEqual(isToolItem('iron_axe'), true)
   assert.strictEqual(isToolItem('shears'), true)
